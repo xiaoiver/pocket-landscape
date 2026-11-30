@@ -1,8 +1,37 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
 import {TransformNode} from '@babylonjs/core';
+
+// Each book was baked into the stack at a different yaw. Its long axis
+// follows the spine; recover it from the horizontal vertex distribution.
+function bookGrain(mesh) {
+  const positions=mesh.getVerticesData('position');
+  let meanX=0,meanZ=0;
+  const count=positions.length/3;
+  for (let i=0;i<positions.length;i+=3) {
+    meanX+=positions[i]/count;
+    meanZ+=positions[i+2]/count;
+  }
+  let xx=0,xz=0,zz=0;
+  for (let i=0;i<positions.length;i+=3) {
+    const x=positions[i]-meanX,z=positions[i+2]-meanZ;
+    xx+=x*x;xz+=x*z;zz+=z*z;
+  }
+  const angle=.5*Math.atan2(2*xz,xx-zz);
+  const co=Math.cos(angle),si=Math.sin(angle);
+  const grain=new Float32Array(positions.length/3*2);
+  for (let i=0,j=0;i<positions.length;i+=3,j+=2) {
+    const x=positions[i],y=positions[i+1],z=positions[i+2];
+    grain[j]=(-si*x+co*z)+y*.94;
+    grain[j+1]=co*x+si*z;
+  }
+  mesh.setVerticesData('bookGrain',grain,false,2);
+}
 
 export function createDeskBooks(scene,meshes,casement) {
   const root=new TransformNode('Desk book stack',scene);
   for (const mesh of meshes) {
+    bookGrain(mesh);
+    prepareHandmadeSurface(mesh.material,'book');
     mesh.parent=root;
     mesh.receiveShadows=true;
     mesh.isPickable=false;

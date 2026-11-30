@@ -121,7 +121,8 @@ float cut(float phase,float width) {
 }
 void main() {
   vec2 p=vUV/pixel;
-  vec3 c=sampleAt(vec2(0.));
+  vec4 sampleColor=texture2D(textureSampler,vUV);
+  vec3 c=sampleColor.rgb;
   float light=value(c),shade=clamp(1.-pow(light,.67),0.,1.);
   vec2 slope=vec2(value(sampleAt(vec2(2.,0.))-sampleAt(vec2(-2.,0.))),
                   value(sampleAt(vec2(0.,2.))-sampleAt(vec2(0.,-2.))));
@@ -135,6 +136,10 @@ void main() {
   float ink=first*smoothstep(.08,.57,shade);
   ink=max(ink,crosscut*smoothstep(.45,.92,shade));
   ink=max(ink,fine*smoothstep(.79,.99,shade)*.67);
+  // Ordinary opaque pixels have alpha 1. On engraved stock [0,.5] carries
+  // the coverage of the cuts. Smooth the transition at glass and silhouette edges.
+  float plate=sampleColor.a;
+  ink=mix(clamp(1.-2.*plate,0.,1.),ink,smoothstep(.52,.94,plate));
   float outline=smoothstep(.035,.31,length(slope));
   ink=max(ink,outline*(.42+.48*shade));
   vec3 paper=vec3(.966,.927,.823)*(.99+.031*tooth);
