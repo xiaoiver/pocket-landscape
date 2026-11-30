@@ -1,3 +1,4 @@
+import {prepareWatercolor} from './watercolor.js';
 import {Color3, MaterialPluginBase, PBRMaterial, RawTexture, Texture, Vector3, VertexBuffer} from '@babylonjs/core';
 
 // Retain the painted roughness variation but soften the small, sharp
@@ -73,6 +74,7 @@ export function prepareClay(material, lighting) {
   if (!(material instanceof PBRMaterial) || material.pluginManager?.getPlugin('Terracotta finish')) return;
   material.specularIntensity = .52;
   new ClayFinish(material, lighting);
+  prepareWatercolor(material, 'animal');
 }
 
 // Both Fern 02 clumps share one cutout atlas. At 32:1 minification the

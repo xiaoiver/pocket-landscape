@@ -1,3 +1,4 @@
+import {prepareWatercolor} from './watercolor.js';
 import {readModelBytes} from './embedded-model.js';
 import {presetKey} from './preset-library.js';
 import {installPresetEditorMode} from './preset-editor-mode.js';
@@ -139,7 +140,7 @@ async function start(){
     const slope = query.get('preset')==='pebble-slope';
     const key = slope ? presetKey(query.get('copy'),'pebble-slope') || presetKey('draft','pebble-slope') : undefined;
     await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{storageKey:key,slope});
-    installRenderStyle(scene,camera,animalLighting);
+    installRenderStyle(scene,camera,animalLighting,glass);
     engine.runRenderLoop(() => {glass.update();scene.render();});
     await scene.whenReadyAsync();
     document.getElementById('controls').hidden = false;
@@ -202,6 +203,7 @@ async function start(){
   }
   const rosettes = base.find(mesh => mesh.name === 'Living moss · rosettes');
   const bank = base.find(mesh => mesh.name === 'Cushion moss · continuous bank');
+  for (const mesh of [bank,rosettes]) prepareWatercolor(mesh?.material,'moss');
   const shoots = prepareMossCushions(scene, bank, rosettes, {
     lightweight: forceLightweight, settled: drainage?.gravel.isEnabled(),
   });
@@ -230,7 +232,7 @@ async function start(){
   const fox = base.find(mesh => mesh.name.startsWith('Fox ·'));
   fox.computeWorldMatrix(true);
   const setLensEnabled = installDepthOfField(scene,camera,fox.getBoundingInfo().boundingBox.centerWorld);
-  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,setLensEnabled);
+  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled);
   engine.runRenderLoop(()=>{life.update();glass.update();scene.render();});
   await scene.whenReadyAsync();
   function setLighting(mode) {

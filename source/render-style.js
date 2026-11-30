@@ -1,5 +1,6 @@
 import {Effect, PostProcess, Texture} from '@babylonjs/core';
-import {wording} from './interface-language.js';
+import {setWatercolor} from './watercolor.js';
+import {labelButton, wording} from './interface-language.js';
 
 // Work on the composited camera image so the glass, foliage cutouts and
 // newly placed meshes all share the same ink and colour treatment.
@@ -49,38 +50,50 @@ void main() {
   gl_FragColor=vec4(clamp(mix(paint,ink,.76*edge),0.0,1.0),1.0);
 }`;
 
-export function installRenderStyle(scene,camera,animalLighting,setLensEnabled) {
+const styles = ['natural','cel','watercolor'];
+const labels = {
+  natural: wording('自然','Natural'),
+  cel: wording('动漫','Cel'),
+  watercolor: wording('植物水彩','Botanical watercolor'),
+};
+
+export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled) {
   const button=document.getElementById('cel-style');
   const engine=scene.getEngine();
   const key='pocket-landscape.render-style';
-  let cel;
+  let style, cel;
   let editing=false;
-  function setCel(enabled) {
-    animalLighting.cel=enabled;
-    if (!enabled && cel) {
-      cel.dispose(camera);
-      cel=null;
-    }
-    setLensEnabled?.(!enabled && !editing);
-    if (enabled && !cel) {
+  function nextStyle() {
+    return styles[(styles.indexOf(style)+1)%styles.length];
+  }
+  function select(value) {
+    style=value;
+    animalLighting.cel=style==='cel';
+    cel?.dispose(camera);
+    cel=null;
+    setLensEnabled?.(style==='natural' && !editing);
+    setWatercolor(scene,style==='watercolor');
+    glass.setWatercolorRim(style==='watercolor');
+    if (style==='cel') {
       cel=new PostProcess('Cel shading','terrariumCel',['pixel'],null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
       cel.onApply=effect => {
         const canvas=engine.getRenderingCanvas();
         effect.setFloat2('pixel',1.2/canvas.clientWidth,1.2/canvas.clientHeight);
       };
     }
-    button.setAttribute('aria-pressed',String(enabled));
-    button.title=enabled ? wording('切换到自然风格','Switch to natural rendering') : wording('切换到动漫风格','Switch to cel shading');
+    button.dataset.style=style;
+    labelButton(button,wording(`当前为${labels[style]}风格，切换到${labels[nextStyle()]}`,
+      `${labels[style]} rendering. Switch to ${labels[nextStyle()]}`));
   }
-  let preferred=false;
-  try {preferred=localStorage.getItem(key)==='cel';} catch { /* Offline storage may be unavailable. */ }
-  setCel(preferred);
+  let preferred;
+  try {preferred=localStorage.getItem(key);} catch { /* Offline storage may be unavailable. */ }
+  select(styles.includes(preferred) ? preferred : 'natural');
   button.addEventListener('click',() => {
-    setCel(!cel);
-    try {localStorage.setItem(key,cel ? 'cel' : 'natural');} catch { /* Keep the current session choice. */ }
+    select(nextStyle());
+    try {localStorage.setItem(key,style);} catch { /* Keep the current session choice. */ }
   });
   return value => {
     editing=value;
-    setLensEnabled?.(!cel && !editing);
+    setLensEnabled?.(style==='natural' && !editing);
   };
 }
