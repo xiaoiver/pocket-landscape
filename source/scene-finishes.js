@@ -153,22 +153,31 @@ void main() {
 
 export const cyanotypeFinish = page + `
 void main() {
-  vec3 c=sampleAt(vec2(0.));
+  vec4 source=texture2D(textureSampler,vUV);
+  vec3 c=source.rgb;
   float light=value(c);
-  // Chlorophyll-rich edges print as pale contact silhouettes. A quieter
-  // tonal exposure carries the glass, room and objects through the same bath.
+  // Keep the moss and the reflected garden in the bath's middle blues.
+  // Only material in contact with the paper leaves a full botanical reserve.
   float green=smoothstep(.016,.16,c.g-min(c.r,c.b))*
               smoothstep(-.012,.058,c.g-c.r);
   float edge=length(vec2(value(sampleAt(vec2(1.,0.))-sampleAt(vec2(-1.,0.))),
                          value(sampleAt(vec2(0.,1.))-sampleAt(vec2(0.,-1.)))));
-  float reserve=.06+.66*pow(light,1.45)+green*(.39+.36*light);
+  float reserve=.055+.62*pow(light,1.47)+green*(.20+.22*light);
+  reserve+=.17*smoothstep(.78,.98,light);
   // The painted clay animals retain a light impression inside the blue shadows.
   reserve+=.19*smoothstep(.08,.40,c.r-c.b)*smoothstep(.04,.26,c.r-c.g);
-  reserve+=.18*smoothstep(.07,.47,edge);
+  reserve+=.12*smoothstep(.07,.47,edge);
+  float tissue=clamp((.48-source.a)/.40,0.,1.);
+  float contact=.24+.55*tissue+.24*smoothstep(.11,.73,light);
+  float leaf=1.-smoothstep(.49,.85,source.a);
+  reserve=mix(reserve,contact,leaf);
   vec2 p=vUV/pixel;
-  reserve+=.024*(grain(p*.43)-.5)+.024*(grain(p*.033)-.5);
-  vec3 prussian=vec3(.025,.090,.224), blue=vec3(.105,.334,.54);
-  vec3 ink=mix(prussian,blue,smoothstep(.02,.57,reserve));
-  vec3 printColor=mix(ink,vec3(.925,.962,.936),smoothstep(.34,.94,reserve));
+  float tooth=grain(p*vec2(.48,.65))-.5;
+  float wash=grain(p*.028)-.5;
+  reserve+=.025*tooth+.021*wash;
+  vec3 prussian=vec3(.028,.095,.225), blue=vec3(.13,.38,.59);
+  vec3 ink=mix(prussian,blue,smoothstep(.03,.57,reserve));
+  vec3 paper=vec3(.954,.966,.927)+.014*tooth;
+  vec3 printColor=mix(ink,paper,smoothstep(.43,.95,reserve));
   gl_FragColor=vec4(printColor,1.);
 }`;

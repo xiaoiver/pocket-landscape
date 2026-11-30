@@ -89,7 +89,7 @@ export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnab
     life?.setStopMotion?.(style==='clay');
     setPapercut(scene,style==='papercut');
     setWatercolor(scene,style==='watercolor');
-    glass.setWatercolorRim(style==='watercolor');
+    glass.setRimStyle(style);
     if (shaders[style]) {
       finish=new PostProcess(labels[style],shaders[style],['pixel'],null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
       finish.onApply=effect => {

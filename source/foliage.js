@@ -178,7 +178,7 @@ export function prepareFoliage(scene, meshes) {
     const mossTips = name === 'Living moss · rosettes';
 
     if (fittonia) prepareHandmadeSurface(m,scan ? 'scan' : 'blade');
-    else if (fern || canopy) prepareHandmadeSurface(m);
+    else if (fern || canopy) prepareHandmadeSurface(m,fern ? 'fern' : 'canopy');
     if (name.startsWith('Woodland outcrop')) m.roughness = .76;
     if (!(fern || canopy || fittonia || mossTips)) {
       // The closed props and the upward-facing ground use their exterior normals.

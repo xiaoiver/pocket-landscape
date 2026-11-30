@@ -7,7 +7,7 @@ const name='Handmade surface';
 export const isEngraving=scene=>active.get(scene)==='engraving';
 
 export function setHandmadeSurface(scene,style) {
-  const next=style==='clay' || style==='engraving' ? style : undefined;
+  const next=['clay','engraving','cyanotype'].includes(style) ? style : undefined;
   if (active.get(scene)===next) return;
   active.set(scene,next);
   for (const material of scene.materials) material.pluginManager?.getPlugin(name)?.markAllDefinesAsDirty();
@@ -15,14 +15,17 @@ export function setHandmadeSurface(scene,style) {
 
 class HandmadeSurface extends MaterialPluginBase {
   constructor(material,cut) {
-    super(material,name,235,{CLAY_IMPRESSIONS:false,ENGRAVED_LINES:false,SURFACE_CUT:false,BOOK_CUT:false,VEIN_CUT:false,SCAN_CUT:false,VEIN_GUIDE:false,STONE_CUT:false,GROUND_CUT:false,MOSS_CUT:false,PEBBLE_CUT:false});
+    super(material,name,235,{CLAY_IMPRESSIONS:false,ENGRAVED_LINES:false,SURFACE_CUT:false,BOOK_CUT:false,VEIN_CUT:false,SCAN_CUT:false,VEIN_GUIDE:false,STONE_CUT:false,GROUND_CUT:false,MOSS_CUT:false,PEBBLE_CUT:false,CONTACT_LEAF:false});
     this.cut=cut;
     this._enable(true);
   }
   prepareDefines(defines,scene) {
+    const style=active.get(scene);
     const ground=this.cut==='soil' || this.cut==='moss';
-    defines.CLAY_IMPRESSIONS=active.get(scene)==='clay' && (!this.cut || ['blade','scan','stone'].includes(this.cut));
-    defines.SURFACE_CUT=Boolean(this.cut) && active.get(scene)==='engraving';
+    const plainStock=!this.cut || this.cut==='fern' || this.cut==='canopy';
+    defines.CLAY_IMPRESSIONS=style==='clay' && (plainStock || ['blade','scan','stone'].includes(this.cut));
+    defines.SURFACE_CUT=style==='engraving' && !plainStock;
+    defines.CONTACT_LEAF=style==='cyanotype' && ['fern','canopy','blade','scan'].includes(this.cut);
     defines.GROUND_CUT=defines.SURFACE_CUT && ground;
     defines.MOSS_CUT=defines.GROUND_CUT && this.cut==='moss';
     defines.BOOK_CUT=defines.SURFACE_CUT && this.cut==='book';
@@ -30,12 +33,13 @@ class HandmadeSurface extends MaterialPluginBase {
     defines.SCAN_CUT=defines.SURFACE_CUT && this.cut==='scan';
     defines.STONE_CUT=defines.SURFACE_CUT && this.cut==='stone';
     defines.PEBBLE_CUT=defines.SURFACE_CUT && this.cut==='pebble';
-    if (this.guideFailed && !defines.SCAN_CUT) {
+    const needsGuide=this.cut==='scan' && (defines.SCAN_CUT || defines.CONTACT_LEAF);
+    if (this.guideFailed && !needsGuide) {
       this.guide.dispose();
       this.guide=null;
       this.guideFailed=false;
     }
-    if (defines.SCAN_CUT && !this.guide) {
+    if (needsGuide && !this.guide) {
       const data=document.getElementById('pink-angel-veins');
       const url=data.dataset.file ? sceneAssetURL(data.dataset.file).href : 'data:image/png;base64,'+data.textContent.trim();
       // Match the glTF albedo's UV origin. Render with local hatching while the guide loads.
@@ -43,8 +47,8 @@ class HandmadeSurface extends MaterialPluginBase {
         ()=>{this.guideReady=true;this.markAllDefinesAsDirty();},()=>{this.guideFailed=true;});
       this.guide.gammaSpace=false;
     }
-    defines.VEIN_GUIDE=defines.SCAN_CUT && this.guideReady===true;
-    defines.ENGRAVED_LINES=!this.cut && active.get(scene)==='engraving';
+    defines.VEIN_GUIDE=needsGuide && this.guideReady===true;
+    defines.ENGRAVED_LINES=plainStock && style==='engraving';
   }
   getSamplers(samplers) {
     if (this.cut==='scan') samplers.push('engravingVeins');
@@ -130,7 +134,29 @@ class HandmadeSurface extends MaterialPluginBase {
           }
         #endif`,
       CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR:`
-        #ifdef SURFACE_CUT
+        #if defined(CONTACT_LEAF) && defined(ALBEDO)
+          // Store the leaf's contact print after the fern atlas has discarded
+          // its clear texels. RGB still carries the lit scene for refraction.
+          vec3 pigment=albedoTexture.rgb;
+          #ifndef GAMMAALBEDO
+            pigment=toGammaSpace(pigment);
+          #endif
+          float vein=smoothstep(.32,.78,pigment.r);
+          #ifdef VEIN_GUIDE
+            float gap=texture2D(engravingVeins,vAlbedoUV).r*16.;
+            float onVein=1.-smoothstep(.12,1.45,gap);
+            vein=mix(.24*vein,.16+.84*vein,onVein);
+          #endif
+          float lit=dot(max(finalColor.rgb,vec3(0.)),vec3(.213,.715,.072));
+          float tissue=.46+.36*vein+.18*smoothstep(.05,.68,pigment.g);
+          #ifdef VEIN_GUIDE
+            // The scan already carries the density of each branching vein.
+            // Leave dye between them even on the broad, directly lit leaves.
+            tissue=.18+.55*vein+.12*smoothstep(.05,.68,pigment.g);
+          #endif
+          tissue+=.12*smoothstep(.04,.62,lit);
+          finalColor.a=.48-.40*clamp(tissue,0.,1.);
+        #elif defined(SURFACE_CUT)
           float value=dot(max(finalColor.rgb,vec3(0.)),vec3(.213,.715,.072));
           float shade=clamp(1.-pow(value,.67),0.,1.);
           #ifdef GROUND_CUT
