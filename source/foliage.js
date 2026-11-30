@@ -1,4 +1,5 @@
 import {prepareHandmadeSurface,prepareRockEngraving} from './handmade-surface.js';
+import {bindCelKey,prepareCelLeaf} from './cel-leaves.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Color3, MaterialPluginBase, PBRMaterial, RawTexture, Texture, Vector3, VertexBuffer} from '@babylonjs/core';
@@ -13,28 +14,18 @@ class ClayFinish extends MaterialPluginBase {
     this._enable(true);
   }
   getUniforms() {
-    return {externalUniforms: ['animalKeyLight']};
+    return {externalUniforms: ['celKeyLight']};
   }
   hardBindForSubMesh(_buffer, _scene, _engine, subMesh) {
     const effect = subMesh.effect;
     if (!effect) return;
-    const {cel, sun, lamp} = this.lighting;
-    if (!cel) {
-      effect.setFloat4('animalKeyLight',0,0,0,-1);
-    } else if (lamp.isEnabled()) {
-      lamp.computeTransformedInformation();
-      const p = lamp.getAbsolutePosition();
-      effect.setFloat4('animalKeyLight',p.x,p.y,p.z,1);
-    } else {
-      const d = sun.direction;
-      effect.setFloat4('animalKeyLight',-d.x,-d.y,-d.z,0);
-    }
+    bindCelKey(effect,this.lighting.cel ? this.lighting : undefined);
   }
   getCustomCode(stage) {
     if (stage !== 'fragment') return null;
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
-        uniform vec4 animalKeyLight;
+        uniform vec4 celKeyLight;
         // Each boundary has its own feather in the 0..1 lighting range.
         float animalPaintStep(float light, float edge, float feather) {
           #if __VERSION__ >= 300
@@ -46,8 +37,8 @@ class ClayFinish extends MaterialPluginBase {
       CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS: 'metallicRoughness.g = mix(.84,metallicRoughness.g,.24);',
       CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `
         #ifndef UNLIT
-        if (animalKeyLight.w >= 0.) {
-          vec3 toLight = normalize(animalKeyLight.xyz - vPositionW * animalKeyLight.w);
+        if (celKeyLight.w >= 0.) {
+          vec3 toLight = normalize(celKeyLight.xyz - vPositionW * celKeyLight.w);
           // Classify the smooth face, then reuse its painted texture for all three colours.
           float visibility = clamp(aggShadow, 0., 1.);
           float light = (.5 + .5 * dot(geometricNormalW, toLight)) * mix(.78, 1., visibility);
@@ -196,6 +187,7 @@ export function prepareFoliage(scene, meshes) {
       continue;
     }
     prepareWatercolor(m,canopy || (fittonia && !scan) ? 'blade' : 'specimen');
+    prepareCelLeaf(m,fittonia,canopy || (fittonia && !scan));
     const tissue = m.subSurface;
     tissue.isTranslucencyEnabled = true;
     // Tint direct backlight as well as HDR irradiance with the original leaf pigment.

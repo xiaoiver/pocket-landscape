@@ -1,4 +1,5 @@
 import {bowlWall,bowlEnvelope,tiltBowlMesh} from './slant-bowl.js';
+import {bindCelKey} from './cel-leaves.js';
 import {
   Color3, Constants, MaterialPluginBase, Mesh, MeshBuilder, PBRMaterial, RawTexture, RenderTargetTexture,
   ShaderMaterial, Texture, Vector2, Vector3, VertexData,
@@ -331,9 +332,10 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   const wall = profile(scene, 'Clear handblown wall', WALL, 1);
   const foot = profile(scene, 'Polished foot', FOOT, 2);
   const rim = profile(scene, 'Rounded glass lip', LIP, 3);
-  let opticalRim, paintedRim;
-  function setRimStyle(style) {
-    if (style!=='watercolor' && style!=='cyanotype') {
+  let opticalRim, paintedRim, rimLighting;
+  function setRimStyle(style,lighting) {
+    rimLighting=style==='cel' ? lighting : undefined;
+    if (style!=='watercolor' && style!=='cyanotype' && style!=='cel') {
       if (opticalRim) rim.material = opticalRim;
       return;
     }
@@ -343,12 +345,28 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
         precision highp float;
         varying vec3 p;
         varying vec3 n;
-        uniform float reflectedLight,bluePrint;
+        uniform float reflectedLight,bluePrint,celRim,windowStrength;
+        uniform vec4 celKeyLight;
         uniform vec3 eye;
         ${studioCards}
         void main() {
+          vec3 N=normalize(n),V=normalize(eye-p);
+          if (celRim>.5) {
+            vec3 key=normalize(celKeyLight.xyz-p*celKeyLight.w);
+            float align=dot(reflect(-V,N),key);
+            float feather=clamp(fwidth(align),.012,.09);
+            float lamp=celKeyLight.w;
+            float threshold=mix(.86,.945,lamp);
+            float flash=smoothstep(threshold-feather,threshold+feather,align);
+            float glancing=1.-abs(dot(N,V));
+            float darkSide=1.-smoothstep(-.45,.72,dot(normalize(p.xz),key.xz));
+            float ink=(.12+.42*darkSide)*smoothstep(.59,.96,glancing)*(1.-flash);
+            float shine=flash*mix(.40+.55*windowStrength,.94,lamp);
+            vec3 light=mix(vec3(.91,.98,1.),vec3(1.,.83,.54),lamp);
+            gl_FragColor=vec4((vec3(.10,.17,.21)*ink+light*shine)/max(ink+shine,.001),ink+shine);
+            return;
+          }
           if (bluePrint>.5) {
-            vec3 N=normalize(n),V=normalize(eye-p);
             float grazing=pow(1.-abs(dot(N,V)),2.);
             float pane=glassStudio(reflect(-V,N)).x;
             float rim=max(.82*grazing,pane);
@@ -356,7 +374,6 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
             gl_FragColor=vec4(vec3(white),.80*smoothstep(.18,.79,rim));
             return;
           }
-          vec3 N=normalize(n),V=normalize(eye-p);
           vec2 around=normalize(p.xz);
           float arc=max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
           float pane=glassStudio(reflect(-V,N)).x;
@@ -366,14 +383,19 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
           float coverage=reserve+lowerEdge;
           vec3 pigment=(vec3(1.,.99,.92)*reserve+vec3(.24,.39,.42)*lowerEdge)/max(coverage,.001);
           gl_FragColor=vec4(pigment*reflectedLight,coverage);
-        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight','bluePrint','eye'],needAlphaBlending:true});
+        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight','bluePrint','celRim','celKeyLight','windowStrength','eye'],needAlphaBlending:true});
       paintedRim.onBindObservable.add(() => {
         const effect=paintedRim.getEffect();
+        if (rimLighting) {
+          bindCelKey(effect,rimLighting);
+          effect.setFloat('windowStrength',Math.min(1,rimLighting.sun.intensity));
+        }
         effect.setFloat('reflectedLight',Math.sqrt(scene.environmentIntensity/Math.max(initialEnvironment,.001)));
         effect.setVector3('eye',camera.globalPosition);
       });
     }
     paintedRim.setFloat('bluePrint',style==='cyanotype' ? 1 : 0);
+    paintedRim.setFloat('celRim',rimLighting ? 1 : 0);
     rim.material = paintedRim;
   }
   let inner, vessel = 'open';

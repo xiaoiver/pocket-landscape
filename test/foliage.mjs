@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {MeshBuilder, NullEngine, PBRMaterial, Scene, VertexBuffer} from '@babylonjs/core';
+import {MeshBuilder, NullEngine, PBRMaterial, Scene, SpotLight, TransformNode, Vector3, VertexBuffer} from '@babylonjs/core';
+import {bindCelKey,setCelLighting} from '../source/cel-leaves.js';
 import {prepareFoliage} from '../source/foliage.js';
 
 const engine = new NullEngine();
@@ -39,6 +40,34 @@ try {
   assert.deepEqual(Array.from(scan.getVerticesData(VertexBuffer.NormalKind)),scanNormals);
   assert.equal(earth.material.subSurface.isTranslucencyEnabled,false);
   assert.equal(earth.material.backFaceCulling,true);
+  // The editor moves the lamp stand, while the light stays in head-local
+  // coordinates. The material and rim both need the resulting world position.
+  const stand=new TransformNode('Lamp stand',scene);
+  const lamp=new SpotLight('Reading light',new Vector3(.3,1.8,0),Vector3.Down(),1,1,scene);
+  lamp.parent=stand;
+  const lighting={lamp,sun:{direction:new Vector3(1,-2,1)}};
+  setCelLighting(scene,lighting);
+  for (const [mesh,veined,folded] of [[scan,true,false],[blade,false,true],[fernB,false,false]]) {
+    const defines={};
+    mesh.material.pluginManager.getPlugin('Cel leaf paint').prepareDefines(defines,scene);
+    assert.deepEqual([defines.CEL_LEAF,defines.CEL_VEINS,defines.CEL_FOLD],[true,veined,folded]);
+  }
+  let key;
+  const effect={setFloat4:(_uniform,...values)=>{key=values;}};
+  for (const x of [-2,2]) {
+    stand.position.x=x;
+    stand.computeWorldMatrix(true);
+    bindCelKey(effect,lighting);
+    assert.ok(Math.abs(key[0]-(x+.3))<1e-6 && Math.abs(key[1]-1.8)<1e-6);
+    assert.equal(key[3],1);
+  }
+  lamp.setEnabled(false);
+  bindCelKey(effect,lighting);
+  assert.deepEqual(key,[-1,2,-1,0]);
+  setCelLighting(scene,undefined);
+  const natural={};
+  scan.material.pluginManager.getPlugin('Cel leaf paint').prepareDefines(natural,scene);
+  assert.equal(natural.CEL_LEAF,false);
   console.log('Leaf transmission, shared fern material, separate crown shading and scan normals passed.');
 } finally {
   scene.dispose();
