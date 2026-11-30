@@ -9,6 +9,7 @@ import {createDeskBooks} from './desk-books.js';
 import {createDeskLamp} from './desk-lamp.js';
 import {createMorningWindow} from './morning-window.js';
 import {installWeather} from './garden-controls.js';
+import {installRenderStyle} from './render-style.js';
 import {installDepthOfField} from './depth-of-field.js';
 import {createMossMist} from './moss-mist.js';
 import {installGlass} from './glass.js';
@@ -62,6 +63,7 @@ async function start(){
   sunShadows.setDarkness(.33);sun.shadowFrustumSize=5.3;
   const books=createDeskBooks(scene,await loadPlantedModel('book-data'),casement);
   const lamp=createDeskLamp(scene,casement,books);
+  const animalLighting={cel:false,sun,lamp:lamp.light};
   for (const mesh of lamp.meshes) sunShadows.addShadowCaster(mesh,false);
   const shadows = {
     addShadowCaster(mesh,descendants=true) {
@@ -137,6 +139,7 @@ async function start(){
     const slope = query.get('preset')==='pebble-slope';
     const key = slope ? presetKey(query.get('copy'),'pebble-slope') || presetKey('draft','pebble-slope') : undefined;
     await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{storageKey:key,slope});
+    installRenderStyle(scene,camera,animalLighting);
     engine.runRenderLoop(() => {glass.update();scene.render();});
     await scene.whenReadyAsync();
     document.getElementById('controls').hidden = false;
@@ -148,7 +151,7 @@ async function start(){
     const result = await ImportMeshAsync(glb, scene, {pluginExtension: '.glb',meshNames});
     const meshes = result.meshes.filter(mesh => mesh.getTotalVertices() > 0);
     for (const mesh of meshes) {
-      if (id.startsWith('animal-') || mesh.name.startsWith('Fox ·')) prepareClay(mesh.material);
+      if (id.startsWith('animal-') || mesh.name.startsWith('Fox ·')) prepareClay(mesh.material,animalLighting);
     }
     return meshes;
   }
@@ -227,6 +230,7 @@ async function start(){
   const fox = base.find(mesh => mesh.name.startsWith('Fox ·'));
   fox.computeWorldMatrix(true);
   const setLensEnabled = installDepthOfField(scene,camera,fox.getBoundingInfo().boundingBox.centerWorld);
+  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,setLensEnabled);
   engine.runRenderLoop(()=>{life.update();glass.update();scene.render();});
   await scene.whenReadyAsync();
   function setLighting(mode) {
@@ -262,7 +266,7 @@ async function start(){
       life.setPlants?.(!editing);
       life.setMotes?.(!editing);
       contacts.setEnabled(!editing);
-      setLensEnabled?.(!editing);
+      setStyleEditing(editing);
     },
   });
   document.getElementById('controls').hidden = false;

@@ -67,5 +67,5 @@ export function createDeskLamp(scene,casement,books) {
     root.rotation.y=Math.atan2(x,z)-Math.atan2(home.x,home.z);
     root.computeWorldMatrix(true);
   }
-  return {meshes,shadows,setLit,canStandAt,positionAt,position:root.position};
+  return {meshes,light,shadows,setLit,canStandAt,positionAt,position:root.position};
 }
