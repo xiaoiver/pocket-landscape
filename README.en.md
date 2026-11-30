@@ -19,7 +19,7 @@ For web hosting, run `npm run build:web` and publish the contents of `dist/`, ke
 
 Open the generated `index.html` in a WebGL 2 browser to explore offline. Drag to orbit, and use the scroll wheel or pinch to zoom.
 
-Use the cube beside the weather controls to toggle cel shading. Banded colours and ink outlines work in both preview and editing modes.
+Use the style button beside the weather controls to cycle through natural, cel and botanical watercolor rendering in preview or edit mode. Watercolor adds pigment washes to the moss and clay animals and two pale strokes along the glass rim.
 
 Select the pencil to edit a working copy of Fern Path from the current camera angle and in the same weather. On first use, a message beside the pencil shows while the tools initialize. Select the eye to view the original, then the pencil to resume your edits. With the hand tool, tap a rock, path pebble, plant or fox, then tap the ground to move it or press Delete or Backspace to remove it. Tap the original moss bed with the eraser to expose a patch of soil, then use a planting tool to replant it. Open the folder to save a named copy, reopen a previous one, or start from the original scene. Each copy is stored independently in this browser.
 

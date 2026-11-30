@@ -1,3 +1,4 @@
+import {prepareWatercolor} from './watercolor.js';
 import {Matrix,Mesh,PBRMaterial,Quaternion,Texture,Vector3,VertexData} from '@babylonjs/core';
 import {createMossDetails} from './moss-details.js';
 import {plantedX} from './path-route.js';
@@ -41,6 +42,7 @@ export function createEditorMoss(scene, patches, heightAt, pathBed) {
   felt.backFaceCulling=false;
   felt.twoSidedLighting=true;
   felt.roughness=.99;felt.metallic=0;felt.metallicF0Factor=.28;
+  prepareWatercolor(felt, 'moss');
   bed.material=felt;bed.receiveShadows=true;
   const facePatches=[];
   const fits=(x,z)=>Math.hypot(x,z)<=1.306 && !pathBed?.onPath(x,z);

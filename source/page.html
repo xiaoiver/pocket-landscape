@@ -43,7 +43,9 @@ button:focus-visible,.repo-link:focus-visible{outline:2px solid var(--fern);outl
 .repo-link:hover{color:var(--fern);border-color:var(--fern)}
 .view-controls{display:flex;align-items:center;gap:6px}
 #cel-style{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--line);border-radius:50%;background:var(--paper)}
-#cel-style[aria-pressed=true]{background:var(--fern);color:var(--paper)}
+#cel-style:is([data-style=cel],[data-style=watercolor]){background:var(--fern);color:var(--paper)}
+#cel-style .brush,#cel-style[data-style=watercolor] .cube,#cel-style[data-style=natural] .ink{display:none}
+#cel-style[data-style=watercolor] .brush{display:block}
 #cel-style .icon{width:21px;height:21px}
 @media(max-width:400px){.view-controls{flex-direction:column;align-items:flex-start}}
 .weather{display:flex;align-items:stretch;padding:3px;border:1px solid var(--line);background:var(--paper);border-radius:24px}
@@ -145,7 +147,7 @@ body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#h
         <button data-weather="rain" aria-label="雨天" data-en="Rain" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 0 1 0-8 6 6 0 0 1 11.7.8A3.6 3.6 0 0 1 18.2 14H5ZM8 17l-1 2m6-2-1 3m6-3-1 2"/></svg></button>
         <button data-weather="night" aria-label="夜间台灯" data-en="Night lamp" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.3A8.7 8.7 0 0 1 9.7 3.5a8.7 8.7 0 1 0 10.8 10.8Z"/></svg></button>
       </div>
-      <button id="cel-style" aria-label="动漫渲染" data-en="Cel shading" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 8.8 5v9L12 22l-8.8-5.2v-9Z M3.5 8 12 13l8.5-5 M12 13v8.5"/><path d="m12 13 8.8-5.2v9L12 22Z" fill="currentColor" stroke="none"/></svg></button>
+      <button id="cel-style" data-style="natural" aria-label="切换渲染风格" data-en="Switch rendering style"><svg class="icon cube" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 8.8 5v9L12 22l-8.8-5.2v-9Z M3.5 8 12 13l8.5-5 M12 13v8.5"/><path class="ink" d="m12 13 8.8-5.2v9L12 22Z" fill="currentColor" stroke="none"/></svg><svg class="icon brush" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2-4 5.5-8 8-9 1 2-2 7-6 11ZM12 13c-5-2-5 3-5.5 4.5C6 19 4 19.5 3 19.5c2 2 6.5 2.5 9 0 2-2 2-4.5 0-6.5Z"/></svg></button>
     </div>
     <div class="dock">
       <div class="editor-tools tool-row">

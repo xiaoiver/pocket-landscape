@@ -331,6 +331,31 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   const wall = profile(scene, 'Clear handblown wall', WALL, 1);
   const foot = profile(scene, 'Polished foot', FOOT, 2);
   const rim = profile(scene, 'Rounded glass lip', LIP, 3);
+  let opticalRim, paintedRim;
+  function setWatercolorRim(enabled) {
+    if (!enabled) {
+      if (opticalRim) rim.material = opticalRim;
+      return;
+    }
+    if (!paintedRim) {
+      opticalRim = rim.material;
+      paintedRim = new ShaderMaterial('Watercolor rim',scene,{vertexSource:VS,fragmentSource:`
+        precision highp float;
+        varying vec3 p;
+        varying vec3 n;
+        uniform float reflectedLight;
+        void main() {
+          vec2 around = normalize(p.xz);
+          float arc = max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
+          float stroke = smoothstep(.77,.99,arc) * smoothstep(-.48,.52,normalize(n).y);
+          vec3 pigment = mix(vec3(.25,.34,.30),vec3(1.,.98,.87),stroke);
+          gl_FragColor = vec4(pigment*reflectedLight,.10+.83*stroke);
+        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight'],needAlphaBlending:true});
+      paintedRim.onBindObservable.add(() => paintedRim.getEffect().setFloat('reflectedLight',
+        Math.sqrt(scene.environmentIntensity/Math.max(initialEnvironment,.001))));
+    }
+    rim.material = paintedRim;
+  }
   let inner, vessel = 'open';
   function setVessel(next) {
     if (next === vessel) return;
@@ -355,7 +380,7 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   if (!useCapture) {
     const materials = [overlay(scene,'Lightweight wall',0), overlay(scene,'Lightweight foot',.88), overlay(scene,'Lightweight lip',.88)];
     [wall.material, foot.material, rim.material] = materials;
-    return { highQuality:false, setVessel, update: () => { for (const m of materials) updateOverlay(m); } };
+    return { highQuality:false, setVessel, setWatercolorRim, update: () => { for (const m of materials) updateOverlay(m); } };
   }
 
   // Capture only the table/shadow and both planting variants, never the refractive meshes.
@@ -409,7 +434,7 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   foot.material = transmission(scene, 'Thick optical foot', hdr, capture, .115, .025, .43);
   rim.material = transmission(scene, 'Rolled optical rim', hdr, capture, .034, .017, .66);
   return {
-    highQuality:true, setLayer, setVessel,
+    highQuality:true, setLayer, setVessel, setWatercolorRim,
     addContents(meshes) { capture.renderList.push(...meshes); },
     removeContents(meshes) { capture.renderList = capture.renderList.filter(mesh => !meshes.includes(mesh)); },
     update() {
