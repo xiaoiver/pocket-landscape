@@ -1,4 +1,4 @@
-import { Color3, Mesh, MeshBuilder, StandardMaterial, Texture, TransformNode, Vector3 } from '@babylonjs/core';
+import { Color3, Mesh, MeshBuilder, StandardMaterial, Texture, TransformNode, Vector3, Vector4 } from '@babylonjs/core';
 
 import { createRainGlazing } from './rain-glazing.js';
 
@@ -92,6 +92,7 @@ export async function createMorningWindow(scene, camera) {
   const fromWindow = (x,y) => Vector3.TransformCoordinates(new Vector3(x,y,0),frameWorld);
   return {
     meshes,distanceFromWall,
+    reflection:{inverse:frameWorld.clone().invert(),opening:new Vector4(width,height,bottom,stileX),stileWidth,photo},
     lightEntry: fromWindow(-width*.18, bottom+height*.92),
     // Back-project the desk onto the two clear openings. A widening sample
     // footprint softens the narrow stile as its distance from the desk grows.

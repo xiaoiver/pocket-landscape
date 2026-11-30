@@ -1,5 +1,7 @@
 import {Color3, Mesh, PBRMaterial, PhysicsAggregate, PhysicsShapeType, Texture, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 
+import {bankSurface} from './shallow-pool.js';
+
 export function createSoilCollider(mesh) {
   return new PhysicsAggregate(mesh,PhysicsShapeType.MESH,{mass:0,friction:.85,restitution:0},mesh.getScene());
 }
@@ -9,9 +11,9 @@ const radius = 1.32;
 export const blankDrainageLift = .19;
 export function soilLevel(mounds, x, z) {
   let height = .13;
-  for (const [cx, cz] of mounds) {
+  for (const [cx, cz, kind] of mounds) {
     const distanceSquared = (x-cx)**2 + (z-cz)**2;
-    height += .25 * Math.exp(-distanceSquared / .15);
+    height += kind==='shore' ? .18*Math.exp(-distanceSquared/.016) : .25*Math.exp(-distanceSquared/.15);
   }
   return Math.min(.98, height);
 }
@@ -46,7 +48,7 @@ function bankRim(earth) {
   return columns.size > 2 ? [...columns.values()].sort((a,b)=>b.u-a.u) : null;
 }
 
-export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose) {
+export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose, poolAt=()=>null) {
   const mesh = new Mesh('Editor soil', scene);
   const rimColumns = earth && bankRim(earth);
   if (earth) {
@@ -68,7 +70,8 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
   let collider;
   function baseSurface(x,z) {
     const level = soilLevel(mounds,x,z);
-    return restHeight ? Math.min(1.28,restHeight(x,z) + level-.13-.09) : level+blankDrainageLift;
+    const bed=restHeight ? Math.min(1.28,restHeight(x,z) + level-.13-.09) : level+blankDrainageLift;
+    return bankSurface(poolAt(),x,z,bed);
   }
   function baseHeight(x,z) {
     const y=baseSurface(x,z);
@@ -88,7 +91,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
   function rebuild() {
     collider?.dispose();
     collider = null;
-    mesh.setEnabled(!restHeight || mounds.length>0 || loose.marks.length>0);
+    mesh.setEnabled(!restHeight || mounds.length>0 || loose.marks.length>0 || Boolean(poolAt()));
     if (!mesh.isEnabled()) { inclusions?.mesh.setEnabled(false); return; }
     const segments = rimColumns ? rimColumns.length-1 : 128, rings = 36, tilesPerUnit = 1.4;
     const positions = [], indices = [], uvs = [], normals = [];
