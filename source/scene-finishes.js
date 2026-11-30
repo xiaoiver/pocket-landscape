@@ -92,11 +92,13 @@ export const clayFinish = page + `
 void main() {
   vec3 c=sampleAt(vec2(0.));
   vec3 sum=c*2.;
+  vec3 surround=vec3(0.);
   float weight=2.;
   // Knead small colour variations into one body of clay without shrinking silhouettes.
   for (int i=0;i<8;i++) {
     float angle=float(i)*.785398;
     vec3 n=sampleAt(vec2(cos(angle),sin(angle))*2.1);
+    surround+=n;
     vec3 delta=n-c;
     float w=1./(1.+56.*dot(delta,delta));
     sum+=w*n;
@@ -109,11 +111,10 @@ void main() {
   vec3 paste=mix(vec3(light),body,.77)*tint;
   // Roll bright pinpoints into broad, matte highlights. Preserve night shadows.
   paste=mix(paste,vec3(.95,.88,.79),.065+.21*smoothstep(.70,.96,light));
-  // Compress sharp texture contrast but keep the relief of a rolled or pinched edge.
-  float bevel=value(sampleAt(vec2(-3.,2.))-sampleAt(vec2(3.,-2.)));
-  paste+=vec3(.98,.89,.80)*clamp(bevel*.16,-.042,.055);
-  float cavity=max(0.,value((sampleAt(vec2(-3.,3.))+sampleAt(vec2(3.,3.)))*.5-body));
-  paste*=1.-min(.18,cavity*.55);
+  // Darken contact creases evenly. The real window or lamp supplies the
+  // directional highlight on the pressed relief as the camera moves.
+  float cavity=max(0.,value(surround*.125-c));
+  paste*=1.-min(.16,cavity*.58);
   gl_FragColor=vec4(clamp(paste,0.,1.),1.);
 }`;
 

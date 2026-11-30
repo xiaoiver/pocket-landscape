@@ -3,19 +3,35 @@ import {engravedGround} from './engraved-ground.js';
 import {MaterialPluginBase,PBRMaterial,Texture} from '@babylonjs/core';
 
 const active=new WeakMap();
+const clayShapes=new WeakMap();
 const name='Handmade surface';
 export const isEngraving=scene=>active.get(scene)==='engraving';
 
+export function registerClayShape(mesh,setShape) {
+  function attach(target) {
+    clayShapes.set(target,setShape);
+    // A preview's working copy inherits the current geometry at clone time.
+    // Remember both poses when the editor then makes that geometry unique.
+    target.onClonedObservable.add(attach);
+  }
+  attach(mesh);
+  if (active.get(mesh.getScene())==='clay') setShape(mesh,true);
+}
+
 export function setHandmadeSurface(scene,style) {
   const next=['clay','engraving','cyanotype'].includes(style) ? style : undefined;
-  if (active.get(scene)===next) return;
+  const previous=active.get(scene);
+  if (previous===next) return;
   active.set(scene,next);
+  if (previous==='clay' || next==='clay') {
+    for (const mesh of scene.meshes) clayShapes.get(mesh)?.(mesh,next==='clay');
+  }
   for (const material of scene.materials) material.pluginManager?.getPlugin(name)?.markAllDefinesAsDirty();
 }
 
 class HandmadeSurface extends MaterialPluginBase {
   constructor(material,cut) {
-    super(material,name,235,{CLAY_IMPRESSIONS:false,ENGRAVED_LINES:false,SURFACE_CUT:false,BOOK_CUT:false,VEIN_CUT:false,SCAN_CUT:false,VEIN_GUIDE:false,STONE_CUT:false,GROUND_CUT:false,MOSS_CUT:false,PEBBLE_CUT:false,CONTACT_LEAF:false});
+    super(material,name,235,{CLAY_IMPRESSIONS:false,CLAY_LEAF:false,CLAY_BLADE:false,CLAY_MOSS:false,CLAY_TURNED:false,ENGRAVED_LINES:false,SURFACE_CUT:false,BOOK_CUT:false,VEIN_CUT:false,SCAN_CUT:false,VEIN_GUIDE:false,STONE_CUT:false,GROUND_CUT:false,MOSS_CUT:false,PEBBLE_CUT:false,CONTACT_LEAF:false});
     this.cut=cut;
     this._enable(true);
   }
@@ -23,7 +39,11 @@ class HandmadeSurface extends MaterialPluginBase {
     const style=active.get(scene);
     const ground=this.cut==='soil' || this.cut==='moss';
     const plainStock=!this.cut || this.cut==='fern' || this.cut==='canopy';
-    defines.CLAY_IMPRESSIONS=style==='clay' && (plainStock || ['blade','scan','stone'].includes(this.cut));
+    defines.CLAY_IMPRESSIONS=style==='clay' && (plainStock || ['blade','scan','stone','moss','enamel'].includes(this.cut));
+    defines.CLAY_BLADE=style==='clay' && (this.cut==='blade' || this.cut==='canopy');
+    defines.CLAY_LEAF=defines.CLAY_BLADE || (style==='clay' && this.cut==='scan');
+    defines.CLAY_MOSS=style==='clay' && this.cut==='moss';
+    defines.CLAY_TURNED=style==='clay' && this.cut==='enamel';
     defines.SURFACE_CUT=style==='engraving' && !plainStock;
     defines.CONTACT_LEAF=style==='cyanotype' && ['fern','canopy','blade','scan'].includes(this.cut);
     defines.GROUND_CUT=defines.SURFACE_CUT && ground;
@@ -86,7 +106,7 @@ class HandmadeSurface extends MaterialPluginBase {
           attribute vec2 stoneGrain;
         #endif`,
       CUSTOM_VERTEX_MAIN_END:`
-        #if defined(GROUND_CUT) && defined(THIN_INSTANCES)
+        #if (defined(GROUND_CUT) || defined(CLAY_MOSS)) && defined(THIN_INSTANCES)
           // Instanced shoots and bark fragments use the surrounding bank's grain.
           stockPosition=vPositionW;
         #elif defined(CLAY_IMPRESSIONS) || defined(ENGRAVED_LINES) || defined(GROUND_CUT)
@@ -244,11 +264,55 @@ class HandmadeSurface extends MaterialPluginBase {
             // Opaque modelling clay scatters light under the paint, softening
             // high-frequency scanned colour while keeping its pigment families.
             surfaceAlbedo=(pigment*.80+.16*sqrt(max(pigment,vec3(0.))))*(1.+.095*grooves);
+            float height=.00055*grooves;
+            #if defined(CLAY_LEAF) && defined(ALBEDO)
+              // Pinch a channel into the rolled leaf wherever its own pigment
+              // describes a vein. This also works on packed photographic UVs.
+              vec3 atlas=albedoTexture.rgb;
+              #ifndef GAMMAALBEDO
+                atlas=toGammaSpace(atlas);
+              #endif
+              float pink=smoothstep(.025,.23,atlas.r-atlas.g);
+              float rib=max(.84*pink,smoothstep(.41,.77,min(atlas.r,atlas.g)));
+              vec3 body=mix(vec3(.082,.192,.095),vec3(.155,.259,.096),smoothstep(.13,.64,atlas.g));
+              vec3 inlay=mix(vec3(.47,.50,.30),vec3(.48,.215,.21),pink);
+              surfaceAlbedo=mix(surfaceAlbedo,mix(body,inlay,rib),.75);
+              height-=.0034*rib;
+              #ifdef NORMAL
+                vec3 slab=normalize(vNormalW);
+                normalW=normalize(mix(normalW,faceforward(slab,-normalW,slab),.45));
+              #endif
+              #ifdef CLAY_BLADE
+                // The hand-built blades run from margin to margin across U.
+                float across=abs(2.*vAlbedoUV.x-1.);
+                height+=.008*(1.-across*across)-.0017*(1.-smoothstep(.015,.085,across));
+              #endif
+            #elif defined(CLAY_MOSS)
+              vec2 bed=stockPosition.xz;
+              float fold=.5+.28*sin(dot(bed,vec2(13.,7.)))+.22*cos(16.*bed.y-6.*bed.x);
+              vec3 paste=mix(vec3(.037,.107,.050),vec3(.204,.280,.066),fold);
+              float ochre=smoothstep(.035,.16,surfaceAlbedo.r-surfaceAlbedo.g);
+              paste*=.68+.42*smoothstep(.035,.31,surfaceAlbedo.g);
+              surfaceAlbedo=mix(paste,surfaceAlbedo,.31+.49*ochre);
+              // Smooth the tiny photographic normals across each pressed cushion.
+              #ifndef THIN_INSTANCES
+                normalW=normalize(mix(normalW,vec3(0.,1.,0.),.35));
+              #endif
+              height=.0009*grooves;
+            #elif defined(CLAY_TURNED)
+              // Follow the throwing rings around both the shade and the foot.
+              float radial=length(stockPosition.xz);
+              float turn=25.*(radial-.52*stockPosition.y)+.17*sin(11.*stockPosition.x+6.*stockPosition.z);
+              float tool=sin(6.283185*turn)*(1.-smoothstep(.18,.48,fwidth(turn)));
+              float pressure=.58+.23*sin(13.*stockPosition.x+3.*stockPosition.y)+.19*cos(12.*stockPosition.z);
+              height=.00095*pressure*tool;
+              surfaceAlbedo=pigment*(.94+.022*pressure*tool);
+            #endif
             vec3 dpdx=dFdx(vPositionW),dpdy=dFdy(vPositionW);
             vec3 rx=cross(dpdy,normalW),ry=cross(normalW,dpdx);
             float det=dot(dpdx,rx);
-            vec3 relief=(dFdx(grooves)*rx+dFdy(grooves)*ry)/max(abs(det),1.e-8);
-            normalW=normalize(normalW-.00055*sign(det)*relief);
+            vec3 relief=(dFdx(height)*rx+dFdy(height)*ry)/max(abs(det),1.e-8);
+            normalW=normalize(normalW-sign(det)*relief);
           #else
             float phase=dot(uv,vec2(22.,48.))+.45*sin(uv.x*19.+uv.y*6.);
             float visible=1.-smoothstep(.16,.5,fwidth(phase));
