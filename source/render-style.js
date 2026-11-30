@@ -2,7 +2,7 @@ import {Effect, PostProcess, Texture} from '@babylonjs/core';
 import {setHandmadeSurface} from './handmade-surface.js';
 import {setCelLighting} from './cel-leaves.js';
 import {clayFinish,cyanotypeFinish,engravingFinish,papercutFinish,watercolorFinish} from './scene-finishes.js';
-import {setPapercut} from './papercut.js';
+import {bindPaperLight,setPapercut} from './papercut.js';
 import {setWatercolor} from './watercolor.js';
 import {wording} from './interface-language.js';
 
@@ -100,10 +100,12 @@ export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnab
     setWatercolor(scene,style==='watercolor');
     glass.setRimStyle(style,animalLighting);
     if (shaders[style]) {
-      finish=new PostProcess(labels[style],shaders[style],['pixel'],null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
+      const uniforms=style==='papercut' ? ['pixel','paperLight'] : ['pixel'];
+      finish=new PostProcess(labels[style],shaders[style],uniforms,null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
       finish.onApply=effect => {
         const canvas=engine.getRenderingCanvas();
         effect.setFloat2('pixel',1.2/canvas.clientWidth,1.2/canvas.clientHeight);
+        if (style==='papercut') bindPaperLight(effect,animalLighting,scene.getTransformMatrix());
       };
     }
     picker.value=style;

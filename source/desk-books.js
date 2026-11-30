@@ -1,3 +1,4 @@
+import {preparePapercut} from './papercut.js';
 import {prepareHandmadeSurface} from './handmade-surface.js';
 import {TransformNode} from '@babylonjs/core';
 
@@ -31,6 +32,7 @@ export function createDeskBooks(scene,meshes,casement) {
   const root=new TransformNode('Desk book stack',scene);
   for (const mesh of meshes) {
     bookGrain(mesh);
+    if (mesh.name.endsWith(' pages')) preparePapercut(mesh.material,'pages');
     prepareHandmadeSurface(mesh.material,'book');
     mesh.parent=root;
     mesh.receiveShadows=true;

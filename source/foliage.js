@@ -186,6 +186,7 @@ export function prepareFoliage(scene, meshes) {
       velvet(m,.10);
       continue;
     }
+    preparePapercut(m,fern ? 'fern' : canopy ? 'canopy' : scan ? 'scan' : 'blade');
     prepareWatercolor(m,canopy || (fittonia && !scan) ? 'blade' : 'specimen');
     prepareCelLeaf(m,fittonia,canopy || (fittonia && !scan));
     const tissue = m.subSurface;
@@ -205,7 +206,6 @@ export function prepareFoliage(scene, meshes) {
       m.clearCoat.roughness = .37;
       new FernCoverage(m);
     } else if (fittonia) {
-      preparePapercut(m,scan ? 'scan' : 'blade');
       m.roughness = scan ? .88 : .73;
       m.specularIntensity = .55;
       m.enableSpecularAntiAliasing = true;

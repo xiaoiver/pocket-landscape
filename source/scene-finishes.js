@@ -59,6 +59,7 @@ void main() {
 }`;
 
 export const papercutFinish = page + `
+uniform vec4 paperLight;
 void main() {
   vec3 c=sampleAt(vec2(0.));
   vec3 left=sampleAt(vec2(-1.5,0.)),right=sampleAt(vec2(1.5,0.));
@@ -78,13 +79,21 @@ void main() {
   // Blue-green shadow stock, kraft midtones and an ivory cut edge.
   vec3 stock=mix(vec3(.070,.107,.137),vec3(.98,.93,.82),tone);
   stock+=(face-light)*1.09;
-  vec3 farSide=sampleAt(vec2(-3.2,3.8)), nearSide=sampleAt(vec2(1.,-1.3));
-  float undercut=smoothstep(.035,.20,value(c-farSide));
-  float edge=smoothstep(.030,.18,value(nearSide-c));
-  stock=mix(stock,stock*vec3(.66,.68,.69),undercut*.73);
-  stock=mix(stock,vec3(.96,.86,.68),edge*.39);
-  float tooth=grain((vUV/pixel)*vec2(.64,.36));
-  stock+=(tooth-.5)*.022;
+  // Sample upstream from each cut. A narrow edge catches the light on
+  // the card itself; its silhouette shades the sheet immediately behind it.
+  vec2 toward=paperLight.xy-(vUV*2.-1.)*paperLight.z;
+  toward.x*=pixel.y/pixel.x;
+  toward/=max(.12,length(toward));
+  vec3 bevel=sampleAt(toward*1.15);
+  vec3 occluder=sampleAt(toward*3.8);
+  float contact=smoothstep(.04,.23,value(c-occluder));
+  float lip=smoothstep(.03,.20,value(bevel-c));
+  float relief=paperLight.w;
+  stock*=1.-relief*contact*vec3(.36,.32,.29);
+  vec3 fibre=vec3(1.,.91,.74)*(.20+.82*value(bevel));
+  stock=mix(stock,max(stock,fibre),lip*relief*.54);
+  float tooth=grain((vUV/pixel)*vec2(.50,.29));
+  stock+=(tooth-.5)*.014;
   gl_FragColor=vec4(clamp(stock,0.,1.),1.);
 }`;
 
