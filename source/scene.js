@@ -1,3 +1,4 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {readModelBytes} from './embedded-model.js';
@@ -16,7 +17,7 @@ import {installDepthOfField} from './depth-of-field.js';
 import {createMossMist} from './moss-mist.js';
 import {installGlass} from './glass.js';
 import {installTerrariumLife} from './terrarium-life.js';
-import {softenPebbleGloss} from './pebble-material.js';
+import {preparePebbleMaterial} from './pebble-material.js';
 import {installDrainage} from './drainage.js';
 import {createSoilInclusions} from './soil-inclusions.js';
 import {prepareSubstrate} from './substrate.js';
@@ -177,9 +178,9 @@ async function start(){
   const earth=base.find(mesh=>mesh.name==='Earth · planted bank');
   const pathStones=base.filter(mesh=>mesh.name.startsWith('River gravel '));
   const drainage = installDrainage(scene,earth,pathStones[0]?.material);
-  for (const material of new Set(pathStones.map(mesh=>mesh.material))) softenPebbleGloss(material);
+  for (const material of new Set(pathStones.map(mesh=>mesh.material))) preparePebbleMaterial(material);
   if (drainage) {
-    softenPebbleGloss(drainage.gravel.material);
+    preparePebbleMaterial(drainage.gravel.material);
     shadows.addShadowCaster(drainage.gravel);
   }
   const substrate = drainage && prepareSubstrate(scene,earth,drainage.gravel);
@@ -204,7 +205,9 @@ async function start(){
   }
   const rosettes = base.find(mesh => mesh.name === 'Living moss · rosettes');
   const bank = base.find(mesh => mesh.name === 'Cushion moss · continuous bank');
+  prepareHandmadeSurface(earth?.material,'soil');
   for (const mesh of [bank,rosettes]) {
+    prepareHandmadeSurface(mesh?.material,'moss');
     prepareWatercolor(mesh?.material,'moss');
     preparePapercut(mesh?.material,'moss');
   }

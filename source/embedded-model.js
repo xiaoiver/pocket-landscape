@@ -1,10 +1,14 @@
+// The hosted page also has an extensionless URL without a trailing slash.
+export function sceneAssetURL(file) {
+  const base = new URL(location.href);
+  if (!base.pathname.endsWith('/') && !base.pathname.endsWith('/index.html')) base.pathname += '/';
+  return new URL(file,base);
+}
+
 async function unpack(element) {
   let body;
   if (element.dataset.file) {
-    // The hosted page also has an extensionless URL without a trailing slash.
-    const base = new URL(location.href);
-    if (!base.pathname.endsWith('/') && !base.pathname.endsWith('/index.html')) base.pathname += '/';
-    const response = await fetch(new URL(element.dataset.file,base));
+    const response = await fetch(sceneAssetURL(element.dataset.file));
     if (!response.ok) throw new Error('Could not load '+element.id+' (HTTP '+response.status+')');
     body = response.body;
   } else {

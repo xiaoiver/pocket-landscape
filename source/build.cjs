@@ -8,10 +8,10 @@ const project = path.resolve(__dirname, '..');
 const online = process.argv.includes('--web');
 const output = online ? path.join(project,'dist') : project;
 
-function webChunk(id, bytes) {
+function webChunk(id, bytes, extension='bin') {
   if (bytes.length < 1024) return embeddedData(id,bytes);
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0,16);
-  const name = id+'-'+hash+'.bin';
+  const name = id+'-'+hash+'.'+extension;
   fs.writeFileSync(path.join(output,'assets',name),bytes);
   return '<script type="application/octet-stream" id="'+id+'" data-file="assets/'+name+'"></script>';
 }
@@ -42,6 +42,7 @@ async function buildViewer() {
   const content = ['<!-- irma-book binding geometry\n'+bookLicense+'-->', '<!-- @babylonjs/havok\n' + havokLicense + '-->', embeddedData('studio-data', studio),
     embeddedData('havok-wasm',fs.readFileSync(havokWasm)),
     embeddedData('moss-bed',figurine('moss-bed','jpg')),
+    (online ? webChunk : embeddedData)('pink-angel-veins',fs.readFileSync(path.join(__dirname,'assets/specimens/pink-angel-veins.png')),'png'),
     embeddedData('window-view', fs.readFileSync(path.join(__dirname, 'assets/window-morning.jpg'))),
     embeddedData('window-detail', fs.readFileSync(path.join(__dirname, 'assets/window-refraction.jpg'))),
     embeddedData('drop-atlas', fs.readFileSync(path.join(__dirname, 'assets/window-drop-atlas.png'))),

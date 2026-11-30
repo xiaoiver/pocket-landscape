@@ -17,7 +17,7 @@ import {installPathTool} from './path-tool.js';
 import {samplePresetGround} from './preset-ground.js';
 import {installPresetLibrary} from './preset-library.js';
 import {createSoilInclusions} from './soil-inclusions.js';
-import {softenPebbleGloss} from './pebble-material.js';
+import {preparePebbleMaterial} from './pebble-material.js';
 import {createDrainageGravel} from './drainage.js';
 import {blankDrainageLift, createEditorSoil, createSoilCollider, soilLevel} from './editor-soil.js';
 import {createLooseSoil} from './loose-soil.js';
@@ -112,7 +112,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   }
   if (!preset) {
     const {mesh:gravel} = createDrainageGravel(scene);
-    softenPebbleGloss(gravel.material);
+    preparePebbleMaterial(gravel.material);
     shadows.addShadowCaster(gravel);
     glass.addContents?.([gravel]);
     // Legacy blank layouts stored pebble poses in world coordinates.
@@ -165,7 +165,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   const palette = tones.map(hex => {
     const material = new PBRMaterial('River pebble '+hex,scene);
     material.albedoColor = Color3.FromHexString(hex).toLinearSpace();
-    softenPebbleGloss(material);
+    preparePebbleMaterial(material);
     material.metallic = 0;
     return material;
   });

@@ -1,3 +1,4 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Matrix,Mesh,PBRMaterial,Quaternion,Texture,Vector3,VertexData} from '@babylonjs/core';
@@ -45,6 +46,7 @@ export function createEditorMoss(scene, patches, heightAt, pathBed) {
   felt.roughness=.99;felt.metallic=0;felt.metallicF0Factor=.28;
   prepareWatercolor(felt, 'moss');
   preparePapercut(felt,'moss');
+  prepareHandmadeSurface(felt,'moss');
   bed.material=felt;bed.receiveShadows=true;
   const facePatches=[];
   const fits=(x,z)=>Math.hypot(x,z)<=1.306 && !pathBed?.onPath(x,z);

@@ -1,3 +1,4 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Matrix, Mesh, PBRMaterial, Quaternion, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
@@ -88,6 +89,7 @@ export function createMossTuft(scene) {
   mat.twoSidedLighting = true;
   prepareWatercolor(mat, 'moss');
   preparePapercut(mat,'moss');
+  prepareHandmadeSurface(mat,'moss');
   mesh.material = mat;
   mesh.isPickable = false;
   mesh.receiveShadows = true;

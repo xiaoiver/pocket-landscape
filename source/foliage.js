@@ -1,4 +1,4 @@
-import {prepareHandmadeSurface} from './handmade-surface.js';
+import {prepareHandmadeSurface,prepareRockEngraving} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Color3, MaterialPluginBase, PBRMaterial, RawTexture, Texture, Vector3, VertexBuffer} from '@babylonjs/core';
@@ -165,6 +165,7 @@ export function prepareFoliage(scene, meshes) {
   const seen = new Set();
   let mask;
   for (const mesh of meshes) {
+    if (/^(Woodland outcrop|Weathered granite)/.test(mesh.name)) prepareRockEngraving(mesh);
     const fern = mesh.name.startsWith('Fern 02');
     if (fern) softenFern(mesh);
     const m = mesh.material;
@@ -176,7 +177,8 @@ export function prepareFoliage(scene, meshes) {
     const fittonia = scan || name.startsWith('Fittonia ·');
     const mossTips = name === 'Living moss · rosettes';
 
-    if (fern || canopy || fittonia || /^(Woodland outcrop|Weathered granite)/.test(name)) prepareHandmadeSurface(m);
+    if (fittonia) prepareHandmadeSurface(m,scan ? 'scan' : 'blade');
+    else if (fern || canopy) prepareHandmadeSurface(m);
     if (name.startsWith('Woodland outcrop')) m.roughness = .76;
     if (!(fern || canopy || fittonia || mossTips)) {
       // The closed props and the upward-facing ground use their exterior normals.

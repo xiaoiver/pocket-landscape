@@ -1,5 +1,6 @@
 import {Matrix, MeshBuilder, PBRMaterial, Quaternion, Vector3, VertexBuffer} from '@babylonjs/core';
 import {glassInnerRadiusAt} from './glass.js';
+import {prepareHandmadeSurface} from './handmade-surface.js';
 
 // Place angular fragments in the exposed soil face. Their bases follow the
 // actual triangulated bank, including the inset pockets behind the drainage.
@@ -62,6 +63,7 @@ export function createSoilInclusions(scene, bankMaterial) {
     mesh.material.roughness = .92;
   }
   mesh.isPickable = false;
+  prepareHandmadeSurface(mesh.material,'soil');
   mesh.receiveShadows = true;
   mesh.setEnabled(false);
   return {mesh,refresh:earth => scatter(mesh,earth,Boolean(bankMaterial))};

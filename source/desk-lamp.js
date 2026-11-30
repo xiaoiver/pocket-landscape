@@ -1,3 +1,4 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
 import {Color3, Light, Mesh, MeshBuilder, PBRMaterial, Quaternion, ShadowGenerator, SpotLight, TransformNode, Vector3} from '@babylonjs/core';
 
 // Spun enamel shade, rolled lip and a brass stem on a weighted foot.
@@ -14,6 +15,7 @@ export function createDeskLamp(scene,casement,books) {
     return m;
   }
   const enamel = finish('Sage enamel','#687464',.16,.43);
+  prepareHandmadeSurface(enamel,'enamel');
   const brass = finish('Brushed brass','#ab8f60',.62,.42);
   const porcelain = finish('Opal diffuser','#f1dfb9',0,.58);
   function turned(name,profile,material,parent=root) {

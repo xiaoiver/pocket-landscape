@@ -1,6 +1,7 @@
 import {Color3, Mesh, PBRMaterial, PhysicsAggregate, PhysicsShapeType, Texture, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 
 import {bankSurface} from './shallow-pool.js';
+import {prepareHandmadeSurface} from './handmade-surface.js';
 
 export function createSoilCollider(mesh) {
   return new PhysicsAggregate(mesh,PhysicsShapeType.MESH,{mass:0,friction:.85,restitution:0},mesh.getScene());
@@ -66,6 +67,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     soil.backFaceCulling = false;
     mesh.material = soil;
   }
+  prepareHandmadeSurface(mesh.material,'soil');
   mesh.receiveShadows = true;
   let collider;
   function baseSurface(x,z) {
