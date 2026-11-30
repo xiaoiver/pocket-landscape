@@ -3,20 +3,76 @@ import {Color3, MaterialPluginBase, PBRMaterial, RawTexture, Texture, Vector3, V
 // Retain the painted roughness variation but soften the small, sharp
 // highlights that the imported ORM maps give unglazed clay.
 class ClayFinish extends MaterialPluginBase {
-  constructor(material) {
+  constructor(material, lighting) {
     super(material, 'Terracotta finish', 214);
+    this.lighting = lighting;
+    this.registerForExtraEvents = true;
     this._enable(true);
   }
+  getUniforms() {
+    return {externalUniforms: ['animalKeyLight']};
+  }
+  hardBindForSubMesh(_buffer, _scene, _engine, subMesh) {
+    const effect = subMesh.effect;
+    if (!effect) return;
+    const {cel, sun, lamp} = this.lighting;
+    if (!cel) {
+      effect.setFloat4('animalKeyLight',0,0,0,-1);
+    } else if (lamp.isEnabled()) {
+      lamp.computeTransformedInformation();
+      const p = lamp.getAbsolutePosition();
+      effect.setFloat4('animalKeyLight',p.x,p.y,p.z,1);
+    } else {
+      const d = sun.direction;
+      effect.setFloat4('animalKeyLight',-d.x,-d.y,-d.z,0);
+    }
+  }
   getCustomCode(stage) {
-    return stage === 'fragment' ? {CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS:
-      'metallicRoughness.g = mix(.84,metallicRoughness.g,.24);'} : null;
+    if (stage !== 'fragment') return null;
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: `
+        uniform vec4 animalKeyLight;
+        // Each boundary has its own feather in the 0..1 lighting range.
+        float animalPaintStep(float light, float edge, float feather) {
+          #if __VERSION__ >= 300
+            feather = max(feather, .5 * fwidth(light));
+          #endif
+          return smoothstep(edge - feather, edge + feather, light);
+        }
+      `,
+      CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS: 'metallicRoughness.g = mix(.84,metallicRoughness.g,.24);',
+      CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `
+        #ifndef UNLIT
+        if (animalKeyLight.w >= 0.) {
+          vec3 toLight = normalize(animalKeyLight.xyz - vPositionW * animalKeyLight.w);
+          // Classify the smooth face, then reuse its painted texture for all three colours.
+          float visibility = clamp(aggShadow, 0., 1.);
+          float light = (.5 + .5 * dot(geometricNormalW, toLight)) * mix(.78, 1., visibility);
+          float firstShade = animalPaintStep(light, .29, .060);
+          float base = animalPaintStep(light, .59, .026);
+          vec3 shadowTint = mix(vec3(.49,.46,.55), vec3(.84,.77,.73), firstShade);
+          vec3 tint = mix(shadowTint, vec3(1.13,1.07,.99), base);
+          // Paint supplies a broad fill; retain enough incident light for the moving lamp.
+          vec3 fill = surfaceAlbedo * aoOut.ambientOcclusionColor * vLightingIntensity.z;
+          finalDiffuse = (1.20 * fill * visibility + .59 * finalDiffuse) * tint;
+          #ifdef REFLECTION
+            finalIrradiance *= .52 * tint;
+            finalRadianceScaled *= .55;
+          #endif
+          #ifdef SPECULARTERM
+            finalSpecularScaled *= .45;
+          #endif
+        }
+        #endif
+      `,
+    };
   }
 }
 
-export function prepareClay(material) {
+export function prepareClay(material, lighting) {
   if (!(material instanceof PBRMaterial) || material.pluginManager?.getPlugin('Terracotta finish')) return;
   material.specularIntensity = .52;
-  new ClayFinish(material);
+  new ClayFinish(material, lighting);
 }
 
 // Both Fern 02 clumps share one cutout atlas. At 32:1 minification the
