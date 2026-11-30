@@ -1,7 +1,8 @@
 import {Effect, PostProcess, Texture} from '@babylonjs/core';
 import {setHandmadeSurface} from './handmade-surface.js';
+import {setCelLighting} from './cel-leaves.js';
 import {clayFinish,cyanotypeFinish,engravingFinish,papercutFinish,watercolorFinish} from './scene-finishes.js';
-import {setPapercut} from './papercut.js';
+import {bindPaperLight,setPapercut} from './papercut.js';
 import {setWatercolor} from './watercolor.js';
 import {wording} from './interface-language.js';
 
@@ -23,6 +24,8 @@ void main() {
   float weights=2.0;
   vec2 gradient=vec2(0.0);
   float surround=0.0;
+  float change=0.0;
+  float centerLight=luma(center);
   for (int y=-1;y<=1;y++) {
     for (int x=-1;x<=1;x++) {
       if (x==0 && y==0) continue;
@@ -34,7 +37,9 @@ void main() {
       weights+=w;
       float neighbor=luma(c);
       surround+=neighbor;
-      gradient+=offset*neighbor*(x==0 || y==0 ? 2.0 : 1.0);
+      float kernel=x==0 || y==0 ? 2.0 : 1.0;
+      gradient+=offset*neighbor*kernel;
+      change+=abs(neighbor-centerLight)*kernel;
     }
   }
   vec3 base=total/weights;
@@ -44,12 +49,15 @@ void main() {
   float band=(floor(levels)+smoothstep(.34,.66,fract(levels)))/7.0;
   float value=mix(light,band,.78);
   vec3 chroma=(base-light)*1.22;
-  vec3 paint=vec3(mix(value,sqrt(value),.17))+chroma;
-  paint=mix(vec3(.105,.117,.162),paint,.90)+vec3(.053,.042,.025)*light;
+  vec3 paint=vec3(mix(value,sqrt(value),.18))+chroma;
+  paint=mix(vec3(.12,.16,.24),paint,.90)+vec3(.048,.039,.018)*light;
   // Favour the darker side of a boundary so leaf veins keep their light.
-  float inner=smoothstep(-.035,.045,surround/8.0-luma(center));
-  float edge=smoothstep(.20,.62,length(gradient))*mix(.30,1.0,inner);
-  vec3 ink=mix(vec3(.080,.088,.123),base*.48,.52);
+  float inner=smoothstep(-.025,.052,surround/8.0-centerLight);
+  // Broken texture speckles have opposing gradients. Ink the connected
+  // boundaries and let small variations within a painted plane stay in colour.
+  float coherence=length(gradient)/max(.028,change);
+  float edge=smoothstep(.13,.56,length(gradient))*smoothstep(.43,.92,coherence)*mix(.18,1.0,inner);
+  vec3 ink=mix(vec3(.055,.091,.133),base*.43,.48);
   gl_FragColor=vec4(clamp(mix(paint,ink,.76*edge),0.0,1.0),1.0);
 }`;
 
@@ -82,6 +90,7 @@ export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnab
   function select(value) {
     style=value;
     animalLighting.cel=style==='cel';
+    setCelLighting(scene,animalLighting.cel ? animalLighting : undefined);
     finish?.dispose(camera);
     finish=null;
     setLensEnabled?.(style==='natural' && !editing);
@@ -89,12 +98,14 @@ export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnab
     life?.setStopMotion?.(style==='clay');
     setPapercut(scene,style==='papercut');
     setWatercolor(scene,style==='watercolor');
-    glass.setWatercolorRim(style==='watercolor');
+    glass.setRimStyle(style,animalLighting);
     if (shaders[style]) {
-      finish=new PostProcess(labels[style],shaders[style],['pixel'],null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
+      const uniforms=style==='papercut' ? ['pixel','paperLight'] : ['pixel'];
+      finish=new PostProcess(labels[style],shaders[style],uniforms,null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
       finish.onApply=effect => {
         const canvas=engine.getRenderingCanvas();
         effect.setFloat2('pixel',1.2/canvas.clientWidth,1.2/canvas.clientHeight);
+        if (style==='papercut') bindPaperLight(effect,animalLighting,scene.getTransformMatrix());
       };
     }
     picker.value=style;

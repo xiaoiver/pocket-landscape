@@ -1,4 +1,5 @@
 import {bowlWall,bowlEnvelope,tiltBowlMesh} from './slant-bowl.js';
+import {bindCelKey} from './cel-leaves.js';
 import {
   Color3, Constants, MaterialPluginBase, Mesh, MeshBuilder, PBRMaterial, RawTexture, RenderTargetTexture,
   ShaderMaterial, Texture, Vector2, Vector3, VertexData,
@@ -331,29 +332,70 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   const wall = profile(scene, 'Clear handblown wall', WALL, 1);
   const foot = profile(scene, 'Polished foot', FOOT, 2);
   const rim = profile(scene, 'Rounded glass lip', LIP, 3);
-  let opticalRim, paintedRim;
-  function setWatercolorRim(enabled) {
-    if (!enabled) {
+  let opticalRim, paintedRim, rimLighting;
+  function setRimStyle(style,lighting) {
+    rimLighting=style==='cel' ? lighting : undefined;
+    if (style!=='watercolor' && style!=='cyanotype' && style!=='cel') {
       if (opticalRim) rim.material = opticalRim;
       return;
     }
     if (!paintedRim) {
       opticalRim = rim.material;
-      paintedRim = new ShaderMaterial('Watercolor rim',scene,{vertexSource:VS,fragmentSource:`
+      paintedRim = new ShaderMaterial('Printed glass rim',scene,{vertexSource:VS,fragmentSource:`
         precision highp float;
         varying vec3 p;
         varying vec3 n;
-        uniform float reflectedLight;
+        uniform float reflectedLight,bluePrint,celRim,windowStrength;
+        uniform vec4 celKeyLight;
+        uniform vec3 eye;
+        ${studioCards}
         void main() {
-          vec2 around = normalize(p.xz);
-          float arc = max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
-          float stroke = smoothstep(.77,.99,arc) * smoothstep(-.48,.52,normalize(n).y);
-          vec3 pigment = mix(vec3(.25,.34,.30),vec3(1.,.98,.87),stroke);
-          gl_FragColor = vec4(pigment*reflectedLight,.10+.83*stroke);
-        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight'],needAlphaBlending:true});
-      paintedRim.onBindObservable.add(() => paintedRim.getEffect().setFloat('reflectedLight',
-        Math.sqrt(scene.environmentIntensity/Math.max(initialEnvironment,.001))));
+          vec3 N=normalize(n),V=normalize(eye-p);
+          if (celRim>.5) {
+            vec3 key=normalize(celKeyLight.xyz-p*celKeyLight.w);
+            float align=dot(reflect(-V,N),key);
+            float feather=clamp(fwidth(align),.012,.09);
+            float lamp=celKeyLight.w;
+            float threshold=mix(.86,.945,lamp);
+            float flash=smoothstep(threshold-feather,threshold+feather,align);
+            float glancing=1.-abs(dot(N,V));
+            float darkSide=1.-smoothstep(-.45,.72,dot(normalize(p.xz),key.xz));
+            float ink=(.12+.42*darkSide)*smoothstep(.59,.96,glancing)*(1.-flash);
+            float shine=flash*mix(.40+.55*windowStrength,.94,lamp);
+            vec3 light=mix(vec3(.91,.98,1.),vec3(1.,.83,.54),lamp);
+            gl_FragColor=vec4((vec3(.10,.17,.21)*ink+light*shine)/max(ink+shine,.001),ink+shine);
+            return;
+          }
+          if (bluePrint>.5) {
+            float grazing=pow(1.-abs(dot(N,V)),2.);
+            float pane=glassStudio(reflect(-V,N)).x;
+            float rim=max(.82*grazing,pane);
+            float white=mix(.86,1.,rim)*(.54+.46*min(1.,reflectedLight));
+            gl_FragColor=vec4(vec3(white),.80*smoothstep(.18,.79,rim));
+            return;
+          }
+          vec2 around=normalize(p.xz);
+          float arc=max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
+          float pane=glassStudio(reflect(-V,N)).x;
+          float crown=smoothstep(-.37,.60,N.y);
+          float reserve=.92*crown*smoothstep(.62,.98,arc)*(.60+.40*pane);
+          float lowerEdge=.19*smoothstep(.65,.95,arc)*smoothstep(.06,.79,-N.y);
+          float coverage=reserve+lowerEdge;
+          vec3 pigment=(vec3(1.,.99,.92)*reserve+vec3(.24,.39,.42)*lowerEdge)/max(coverage,.001);
+          gl_FragColor=vec4(pigment*reflectedLight,coverage);
+        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight','bluePrint','celRim','celKeyLight','windowStrength','eye'],needAlphaBlending:true});
+      paintedRim.onBindObservable.add(() => {
+        const effect=paintedRim.getEffect();
+        if (rimLighting) {
+          bindCelKey(effect,rimLighting);
+          effect.setFloat('windowStrength',Math.min(1,rimLighting.sun.intensity));
+        }
+        effect.setFloat('reflectedLight',Math.sqrt(scene.environmentIntensity/Math.max(initialEnvironment,.001)));
+        effect.setVector3('eye',camera.globalPosition);
+      });
     }
+    paintedRim.setFloat('bluePrint',style==='cyanotype' ? 1 : 0);
+    paintedRim.setFloat('celRim',rimLighting ? 1 : 0);
     rim.material = paintedRim;
   }
   let inner, vessel = 'open';
@@ -380,7 +422,7 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   if (!useCapture) {
     const materials = [overlay(scene,'Lightweight wall',0), overlay(scene,'Lightweight foot',.88), overlay(scene,'Lightweight lip',.88)];
     [wall.material, foot.material, rim.material] = materials;
-    return { highQuality:false, setVessel, setWatercolorRim, update: () => { for (const m of materials) updateOverlay(m); } };
+    return { highQuality:false, setVessel, setRimStyle, update: () => { for (const m of materials) updateOverlay(m); } };
   }
 
   // Capture only the table/shadow and both planting variants, never the refractive meshes.
@@ -434,7 +476,7 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   foot.material = transmission(scene, 'Thick optical foot', hdr, capture, .115, .025, .43);
   rim.material = transmission(scene, 'Rolled optical rim', hdr, capture, .034, .017, .66);
   return {
-    highQuality:true, setLayer, setVessel, setWatercolorRim,
+    highQuality:true, setLayer, setVessel, setRimStyle,
     addContents(meshes) { capture.renderList.push(...meshes); },
     removeContents(meshes) { capture.renderList = capture.renderList.filter(mesh => !meshes.includes(mesh)); },
     update() {

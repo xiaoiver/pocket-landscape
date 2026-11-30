@@ -154,7 +154,10 @@ async function start(){
     const result = await ImportMeshAsync(glb, scene, {pluginExtension: '.glb',meshNames});
     const meshes = result.meshes.filter(mesh => mesh.getTotalVertices() > 0);
     for (const mesh of meshes) {
-      if (id.startsWith('animal-') || mesh.name.startsWith('Fox ·')) prepareClay(mesh.material,animalLighting);
+      if (id.startsWith('animal-') || mesh.name.startsWith('Fox ·')) {
+        prepareClay(mesh.material,animalLighting);
+        preparePapercut(mesh.material,id.startsWith('animal-') ? id.slice(7) : 'fox');
+      }
     }
     return meshes;
   }

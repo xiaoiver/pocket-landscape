@@ -14,13 +14,15 @@ export function setWatercolor(scene, enabled) {
 
 class WatercolorPigment extends MaterialPluginBase {
   constructor(material, subject) {
-    super(material, pluginName, 232, {WATERCOLOR: false, WATERCOLOR_MOSS: false});
-    this.moss = subject === 'moss';
+    super(material, pluginName, 232, {WATERCOLOR: false, WATERCOLOR_MOSS: false, WATERCOLOR_LEAF: false, WATERCOLOR_BLADE: false});
+    this.subject = subject;
     this._enable(true);
   }
   prepareDefines(defines, scene) {
     defines.WATERCOLOR = paintedScenes.has(scene);
-    defines.WATERCOLOR_MOSS = defines.WATERCOLOR && this.moss;
+    defines.WATERCOLOR_MOSS = defines.WATERCOLOR && this.subject === 'moss';
+    defines.WATERCOLOR_BLADE = defines.WATERCOLOR && this.subject === 'blade';
+    defines.WATERCOLOR_LEAF = defines.WATERCOLOR_BLADE || (defines.WATERCOLOR && this.subject === 'specimen');
   }
   getCustomCode(stage) {
     if (stage === 'vertex') return {
@@ -66,7 +68,7 @@ class WatercolorPigment extends MaterialPluginBase {
             // One wash crosses neighbouring thin instances and the bed beneath them.
             vec2 uv = vPositionW.xz + vPositionW.y*vec2(.27,-.38);
           #else
-            // The pigment follows an animal when the editor moves or turns it.
+            // Use the undeformed surface so the glaze follows a swaying leaf or a moved figurine.
             vec2 uv = pigmentPosition.xy + pigmentPosition.z*vec2(.41,-.56);
           #endif
           float wash = paperNoise(uv*12. + vec2(4.,9.));
@@ -79,6 +81,40 @@ class WatercolorPigment extends MaterialPluginBase {
             vec3 washColor = (value*.94 + .12*vLightingIntensity.z)*green;
             finalColor.rgb = mix(sourceLight,washColor,.79)
               + (.10*crown+.46*dry)*(value+.25*vLightingIntensity.z)*vec3(1.,.94,.67);
+          #elif defined(WATERCOLOR_LEAF)
+            vec3 pigment=surfaceAlbedo;
+            #ifdef ALBEDO
+              pigment=albedoTexture.rgb;
+              // The softer mip gives the wet wash a wider footprint while the
+              // original sampling still defines the photographed vein and cutout.
+              vec3 wetPigment=texture2D(albedoSampler,vAlbedoUV,2.).rgb;
+              #ifndef GAMMAALBEDO
+                pigment=toGammaSpace(pigment);
+                wetPigment=toGammaSpace(wetPigment);
+              #endif
+            #else
+              vec3 wetPigment=pigment;
+            #endif
+            // Separate rose and ivory veins using the leaf's own photograph or
+            // painted atlas. The fern atlas keeps its cutouts and fine pinnae.
+            float rose=smoothstep(.025,.25,(pigment.r-pigment.g)/max(.20,pigment.r+pigment.g));
+            float wetRose=smoothstep(.015,.22,(wetPigment.r-wetPigment.g)/max(.20,wetPigment.r+wetPigment.g));
+            float ivory=smoothstep(.44,.77,min(pigment.r,pigment.g))*(1.-rose);
+            vec3 sap=mix(vec3(.38,.88,.71),vec3(1.00,1.19,.52),smoothstep(.22,.80,wash));
+            vec3 glaze=mix(sap,vec3(1.38,.79,.80),.46*wetRose);
+            glaze=mix(glaze,vec3(1.71,.48,.66),rose);
+            glaze=mix(glaze,vec3(1.21,1.15,.82),ivory);
+            float load=(.85+.30*wash+.12*(bristle-.5))*(1.-.35*max(0.,rose-wetRose));
+            #if defined(WATERCOLOR_BLADE) && defined(ALBEDO)
+              // Only the authored blades have U=0 and U=1 at the leaf margins.
+              float inset=min(vAlbedoUV.x,1.-vAlbedoUV.x);
+              float width=.025+.018*wash;
+              float aa=min(.12,max(.002,fwidth(inset)));
+              float margin=1.-smoothstep(width-aa,width+aa,inset);
+              load*=1.-.38*margin;
+            #endif
+            float lightWash=mix(value,sqrt(value*(.10+.50*vLightingIntensity.z)),.23);
+            finalColor.rgb=mix(sourceLight,lightWash*load*glaze,.79);
           #else
             float paint = dot(surfaceAlbedo,vec3(.213,.715,.072));
             float paper = smoothstep(.025,.23,paint);

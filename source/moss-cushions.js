@@ -1,4 +1,4 @@
-import {prepareHandmadeSurface} from './handmade-surface.js';
+import {prepareHandmadeSurface,registerClayShape} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Matrix, Mesh, PBRMaterial, Quaternion, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
@@ -62,6 +62,16 @@ function liftBed(mesh, tips, settled) {
 
 export function createMossTuft(scene) {
   const positions = [], colors = [], indices = [];
+  const clayPositions=[],clayNormals=[];
+  // Each folded shoot already has four triangles around a central ridge.
+  // Join seven of these panels around an asymmetric, pinched clay bud. Both
+  // shapes use the same indices and the editor's existing instance matrices.
+  function clayVertex(angle,ring,lift) {
+    const x=ring*Math.cos(angle),z=-ring*Math.sin(angle);
+    clayPositions.push(.021*x+.004*lift,.012+.018*lift,.015*z);
+    const nx=x/.021,ny=lift/.018,nz=z/.015,length=Math.hypot(nx,ny,nz);
+    clayNormals.push(nx/length,ny/length,nz/length);
+  }
   // Short folded, tapering leaves. A darker foot and lighter midrib give the
   // carpet depth even when its tiny self-shadows are below shadow-map resolution.
   for (let k = 0; k < 7; k++) {
@@ -75,6 +85,12 @@ export function createMossTuft(scene) {
       dx * reach, h, dz * reach);
     colors.push(.032,.066,.009,1, .11,.22,.029,1, .20,.32,.043,1, .086,.16,.021,1, .30,.40,.067,1);
     indices.push(i,i+1,i+2, i,i+2,i+3, i+1,i+4,i+2, i+2,i+4,i+3);
+    const left=2*Math.PI*k/7,right=2*Math.PI*(k+1)/7;
+    clayVertex(0,0,-1);
+    clayVertex(left,.97,-.21);
+    clayVertex((left+right)/2,.89,.47);
+    clayVertex(right,.97,-.21);
+    clayVertex(0,0,1);
   }
   const normals = [];
   VertexData.ComputeNormals(positions, indices, normals, {useRightHandedSystem: scene.useRightHandedSystem});
@@ -93,6 +109,11 @@ export function createMossTuft(scene) {
   mesh.material = mat;
   mesh.isPickable = false;
   mesh.receiveShadows = true;
+  registerClayShape(mesh,(target,clay)=>{
+    target.setVerticesData(VertexBuffer.PositionKind,clay ? clayPositions : positions);
+    target.setVerticesData(VertexBuffer.NormalKind,clay ? clayNormals : normals);
+    if (target.hasThinInstances) target.thinInstanceRefreshBoundingInfo(true);
+  });
   return mesh;
 }
 

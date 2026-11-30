@@ -1,3 +1,4 @@
+import {preparePaperShade} from './papercut.js';
 import {prepareHandmadeSurface} from './handmade-surface.js';
 import {Color3, Light, Mesh, MeshBuilder, PBRMaterial, Quaternion, ShadowGenerator, SpotLight, TransformNode, Vector3} from '@babylonjs/core';
 
@@ -16,6 +17,7 @@ export function createDeskLamp(scene,casement,books) {
   }
   const enamel = finish('Sage enamel','#687464',.16,.43);
   prepareHandmadeSurface(enamel,'enamel');
+  const paper=finish('Pleated sage paper','#8b9e80',0,.98);
   const brass = finish('Brushed brass','#ab8f60',.62,.42);
   const porcelain = finish('Opal diffuser','#f1dfb9',0,.58);
   function turned(name,profile,material,parent=root) {
@@ -38,8 +40,9 @@ export function createDeskLamp(scene,casement,books) {
   head.parent=root;head.position.set(-.34,2.19,.06);
   const direction = new Vector3(-.72,-.67,.18).normalize();
   head.rotationQuaternion=Quaternion.FromUnitVectorsToRef(Vector3.Down(),direction,Quaternion.Identity());
-  turned('Enamel lamp shade',[[.44,-.37],[.448,-.355],[.43,-.32],[.36,-.19],[.29,-.10],
+  const shade=turned('Enamel lamp shade',[[.44,-.37],[.448,-.355],[.43,-.32],[.36,-.19],[.29,-.10],
     [.20,-.035],[.096,.008],[.075,.026],[.075,.070],[.054,.080],[0,.080]],enamel,head);
+  preparePaperShade(shade,paper);
   turned('Shade brass rim',[[.430,-.37],[.442,-.379],[.452,-.37],[.452,-.357],[.443,-.35]],brass,head);
   turned('Lamp diffuser',[[0,-.388],[.23,-.386],[.36,-.378],[.434,-.364]],porcelain,head);
   const light=new SpotLight('Bedside lamplight',new Vector3(0,-.39,0),Vector3.Down(),2.18,1,scene);
@@ -54,6 +57,7 @@ export function createDeskLamp(scene,casement,books) {
   function setLit(on) {
     light.setEnabled(on);
     porcelain.emissiveColor.set(on ? 1 : .025,on ? .76 : .021,on ? .40 : .015);
+    paper.emissiveColor.set(on ? .40 : 0,on ? .20 : 0,on ? .075 : 0);
     enamel.emissiveColor.set(on ? .022 : 0,on ? .021 : 0,on ? .014 : 0);
   }
   setLit(false);
