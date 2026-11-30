@@ -1,0 +1,169 @@
+// Camera-space finishes run after transparent glass and the pool are composited.
+// The paper grain stays on the page while the silhouettes follow scene objects.
+const page = `
+precision highp float;
+varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform vec2 pixel;
+vec3 sampleAt(vec2 offset) {
+  return texture2D(textureSampler,clamp(vUV+offset*pixel,0.,1.)).rgb;
+}
+float value(vec3 c) { return dot(c,vec3(.2126,.7152,.0722)); }
+float hashCell(vec2 cell) {
+  vec3 p=fract(cell.xyx*vec3(.1031,.11369,.13787));
+  p+=dot(p,p.yzx+19.19);
+  return fract((p.x+p.y)*p.z);
+}
+float grain(vec2 p) {
+  vec2 i=floor(p), f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hashCell(i),hashCell(i+vec2(1.,0.)),f.x),
+             mix(hashCell(i+vec2(0.,1.)),hashCell(i+1.),f.x),f.y);
+}`;
+
+export const watercolorFinish = page + `
+// Favour the quiet side of each boundary when spreading the colour. This lets
+// washes join across small details without bleeding the desk into the jar.
+vec4 quadrant(vec3 a,vec3 b,vec3 c,vec3 d) {
+  vec3 mean=(a+b+c+d)*.25;
+  float variance=value((a-mean)*(a-mean)+(b-mean)*(b-mean)
+                      +(c-mean)*(c-mean)+(d-mean)*(d-mean));
+  float w=1./(.003+variance);
+  return vec4(mean*w,w);
+}
+void main() {
+  vec2 p=vUV/pixel;
+  float tooth=grain(p*vec2(.43,.68));
+  float cloud=grain(p*.036)+.45*grain(p*.095);
+  float radius=1.7+.8*cloud;
+  vec2 x=vec2(radius,0.), y=vec2(0.,radius);
+  vec3 c=sampleAt(vec2(0.)), left=sampleAt(-x), right=sampleAt(x);
+  vec3 up=sampleAt(y), down=sampleAt(-y);
+  vec4 paint=quadrant(c,left,up,sampleAt(y-x))+quadrant(c,right,up,sampleAt(y+x))
+            +quadrant(c,left,down,sampleAt(-y-x))+quadrant(c,right,down,sampleAt(x-y));
+  vec3 wash=paint.rgb/paint.a;
+  float light=value(wash);
+  vec3 pigment=mix(vec3(light),wash,1.17);
+  // Translucent pigment reveals warm sizing in the highlights. Deeper washes
+  // collect in the paper tooth and along the dark side of a colour boundary.
+  float dilute=.07+.27*smoothstep(.15,.94,light);
+  vec3 support=vec3(.99,.954,.876);
+  vec3 color=mix(pigment*vec3(.93,.98,1.02),support,dilute);
+  float edge=max(0.,value((up+down+left+right)*.25-c));
+  float settling=(.51-tooth)*.047+(.69-cloud)*.070+min(.12,edge*.48);
+  color-=settling*(.30+.70*sin(3.14159*light))*vec3(.86,.79,.64);
+  gl_FragColor=vec4(clamp(color,0.,1.),1.);
+}`;
+
+export const papercutFinish = page + `
+void main() {
+  vec3 c=sampleAt(vec2(0.));
+  vec3 left=sampleAt(vec2(-1.5,0.)),right=sampleAt(vec2(1.5,0.));
+  vec3 up=sampleAt(vec2(0.,1.5)),down=sampleAt(vec2(0.,-1.5));
+  // Flat stock follows connected colour regions. Keep tiny foliage cutouts clear.
+  vec3 sum=c*2.; float weights=2.;
+  for (int i=0;i<4;i++) {
+    vec3 neighbor=i==0 ? left : i==1 ? right : i==2 ? up : down;
+    vec3 diff=neighbor-c;
+    float w=1./(1.+80.*dot(diff,diff));
+    sum+=neighbor*w; weights+=w;
+  }
+  vec3 face=sum/weights;
+  float light=value(face);
+  float steps=light*8.;
+  float tone=mix(light,(floor(steps)+smoothstep(.34,.66,fract(steps)))/8.,.80);
+  // Blue-green shadow stock, kraft midtones and an ivory cut edge.
+  vec3 stock=mix(vec3(.070,.107,.137),vec3(.98,.93,.82),tone);
+  stock+=(face-light)*1.09;
+  vec3 farSide=sampleAt(vec2(-3.2,3.8)), nearSide=sampleAt(vec2(1.,-1.3));
+  float undercut=smoothstep(.035,.20,value(c-farSide));
+  float edge=smoothstep(.030,.18,value(nearSide-c));
+  stock=mix(stock,stock*vec3(.66,.68,.69),undercut*.73);
+  stock=mix(stock,vec3(.96,.86,.68),edge*.39);
+  float tooth=grain((vUV/pixel)*vec2(.64,.36));
+  stock+=(tooth-.5)*.022;
+  gl_FragColor=vec4(clamp(stock,0.,1.),1.);
+}`;
+
+export const clayFinish = page + `
+void main() {
+  vec3 c=sampleAt(vec2(0.));
+  vec3 sum=c*2.;
+  float weight=2.;
+  // Knead small colour variations into one body of clay without shrinking silhouettes.
+  for (int i=0;i<8;i++) {
+    float angle=float(i)*.785398;
+    vec3 n=sampleAt(vec2(cos(angle),sin(angle))*2.1);
+    vec3 delta=n-c;
+    float w=1./(1.+56.*dot(delta,delta));
+    sum+=w*n;
+    weight+=w;
+  }
+  vec3 body=sum/weight;
+  float light=value(body);
+  float green=smoothstep(.008,.115,body.g-body.r);
+  vec3 tint=mix(vec3(1.035,.976,.922),vec3(.85,1.04,.95),green);
+  vec3 paste=mix(vec3(light),body,.77)*tint;
+  // Roll bright pinpoints into broad, matte highlights. Preserve night shadows.
+  paste=mix(paste,vec3(.95,.88,.79),.065+.21*smoothstep(.70,.96,light));
+  // Compress sharp texture contrast but keep the relief of a rolled or pinched edge.
+  float bevel=value(sampleAt(vec2(-3.,2.))-sampleAt(vec2(3.,-2.)));
+  paste+=vec3(.98,.89,.80)*clamp(bevel*.16,-.042,.055);
+  float cavity=max(0.,value((sampleAt(vec2(-3.,3.))+sampleAt(vec2(3.,3.)))*.5-body));
+  paste*=1.-min(.18,cavity*.55);
+  gl_FragColor=vec4(clamp(paste,0.,1.),1.);
+}`;
+
+export const engravingFinish = page + `
+float cut(float phase,float width) {
+  float distanceToLine=abs(fract(phase)-.5);
+  return 1.-smoothstep(width-.065,width+.065,distanceToLine);
+}
+void main() {
+  vec2 p=vUV/pixel;
+  vec3 c=sampleAt(vec2(0.));
+  float light=value(c),shade=clamp(1.-pow(light,.67),0.,1.);
+  vec2 slope=vec2(value(sampleAt(vec2(2.,0.))-sampleAt(vec2(-2.,0.))),
+                  value(sampleAt(vec2(0.,2.))-sampleAt(vec2(0.,-2.))));
+  float tooth=grain(p*.53);
+  // Successive passes of the burin deepen shadows. A slow bend keeps long
+  // strokes on the desk from forming a rigid halftone grid.
+  float bend=.34*sin(p.x*.017+p.y*.012)+.90*light;
+  float first=cut(dot(p,vec2(.119,.194))+bend,.06+.13*shade);
+  float crosscut=cut(dot(p,vec2(-.163,.098))-.65*bend,.06+.11*shade);
+  float fine=cut(dot(p,vec2(.048,.255))+.5*bend,.08);
+  float ink=first*smoothstep(.08,.57,shade);
+  ink=max(ink,crosscut*smoothstep(.45,.92,shade));
+  ink=max(ink,fine*smoothstep(.79,.99,shade)*.67);
+  float outline=smoothstep(.035,.31,length(slope));
+  ink=max(ink,outline*(.42+.48*shade));
+  vec3 paper=vec3(.966,.927,.823)*(.99+.031*tooth);
+  vec3 umber=vec3(.165,.118,.103);
+  // Hand-colour the pink veins while leaving orange clay and the desk in umber.
+  float carmine=smoothstep(.035,.14,c.r-c.g)*smoothstep(-.015,.065,c.b-c.g);
+  paper=mix(paper,vec3(.79,.49,.48),carmine*.73);
+  vec3 ground=mix(paper,umber,.025+.40*shade*shade);
+  gl_FragColor=vec4(mix(ground,umber,clamp(ink*.94,0.,1.)),1.);
+}`;
+
+export const cyanotypeFinish = page + `
+void main() {
+  vec3 c=sampleAt(vec2(0.));
+  float light=value(c);
+  // Chlorophyll-rich edges print as pale contact silhouettes. A quieter
+  // tonal exposure carries the glass, room and objects through the same bath.
+  float green=smoothstep(.016,.16,c.g-min(c.r,c.b))*
+              smoothstep(-.012,.058,c.g-c.r);
+  float edge=length(vec2(value(sampleAt(vec2(1.,0.))-sampleAt(vec2(-1.,0.))),
+                         value(sampleAt(vec2(0.,1.))-sampleAt(vec2(0.,-1.)))));
+  float reserve=.06+.66*pow(light,1.45)+green*(.39+.36*light);
+  // The painted clay animals retain a light impression inside the blue shadows.
+  reserve+=.19*smoothstep(.08,.40,c.r-c.b)*smoothstep(.04,.26,c.r-c.g);
+  reserve+=.18*smoothstep(.07,.47,edge);
+  vec2 p=vUV/pixel;
+  reserve+=.024*(grain(p*.43)-.5)+.024*(grain(p*.033)-.5);
+  vec3 prussian=vec3(.025,.090,.224), blue=vec3(.105,.334,.54);
+  vec3 ink=mix(prussian,blue,smoothstep(.02,.57,reserve));
+  vec3 printColor=mix(ink,vec3(.925,.962,.936),smoothstep(.34,.94,reserve));
+  gl_FragColor=vec4(printColor,1.);
+}`;

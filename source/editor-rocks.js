@@ -1,3 +1,4 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
 import {Matrix, PhysicsAggregate, PhysicsShapeType} from '@babylonjs/core';
 import {glassInnerRadiusAt, vesselWalls} from './glass.js';
 
@@ -10,6 +11,7 @@ export function createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,so
   const templates = new Map(), placed = new Map();
   for (const scan of scans) {
     const source = sources.find(m=>m.name===modelName(scan));
+    prepareHandmadeSurface(source.material);
     const mesh = preset ? source.clone('Landscape rock template '+scan,null,true) : source;
     if (preset) mesh.makeGeometryUnique();
     mesh.setEnabled(false);

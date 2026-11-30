@@ -1,3 +1,4 @@
+import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Matrix, Mesh, PBRMaterial, Quaternion, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 import {createMossDetails} from './moss-details.js';
@@ -86,6 +87,7 @@ export function createMossTuft(scene) {
   mat.backFaceCulling = false;
   mat.twoSidedLighting = true;
   prepareWatercolor(mat, 'moss');
+  preparePapercut(mat,'moss');
   mesh.material = mat;
   mesh.isPickable = false;
   mesh.receiveShadows = true;
