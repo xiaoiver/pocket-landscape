@@ -1,3 +1,5 @@
+import {prepareHandmadeSurface} from './handmade-surface.js';
+import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {Color3, MaterialPluginBase, PBRMaterial, RawTexture, Texture, Vector3, VertexBuffer} from '@babylonjs/core';
 
@@ -74,6 +76,7 @@ export function prepareClay(material, lighting) {
   if (!(material instanceof PBRMaterial) || material.pluginManager?.getPlugin('Terracotta finish')) return;
   material.specularIntensity = .52;
   new ClayFinish(material, lighting);
+  prepareHandmadeSurface(material);
   prepareWatercolor(material, 'animal');
 }
 
@@ -173,6 +176,7 @@ export function prepareFoliage(scene, meshes) {
     const fittonia = scan || name.startsWith('Fittonia ·');
     const mossTips = name === 'Living moss · rosettes';
 
+    if (fern || canopy || fittonia || /^(Woodland outcrop|Weathered granite)/.test(name)) prepareHandmadeSurface(m);
     if (name.startsWith('Woodland outcrop')) m.roughness = .76;
     if (!(fern || canopy || fittonia || mossTips)) {
       // The closed props and the upward-facing ground use their exterior normals.
@@ -206,6 +210,7 @@ export function prepareFoliage(scene, meshes) {
       m.clearCoat.roughness = .37;
       new FernCoverage(m);
     } else if (fittonia) {
+      preparePapercut(m,scan ? 'scan' : 'blade');
       m.roughness = scan ? .88 : .73;
       m.specularIntensity = .55;
       m.enableSpecularAntiAliasing = true;

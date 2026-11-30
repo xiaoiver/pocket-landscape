@@ -1,3 +1,4 @@
+import {isPapercut} from './papercut.js';
 import {Mesh,ShaderMaterial,VertexData} from '@babylonjs/core';
 
 const reach=.57;
@@ -109,7 +110,7 @@ varying vec3 point;
 varying float depth;
 uniform mat4 windowInverse;
 uniform vec4 opening;
-uniform float stileWidth,daylight;
+uniform float stileWidth,daylight,paper;
 uniform vec3 eye,lamp;
 uniform sampler2D garden;
 void main() {
@@ -117,6 +118,13 @@ void main() {
   // The water is still. Only the very shallow meniscus bends the reflection.
   float edge=(1.-smoothstep(.001,.025,depth));
   vec3 n=normalize(vec3(edge*.018*sin(31.*point.x+9.*point.z),1.,edge*.014*cos(26.*point.z)));
+  if (paper>.5) {
+    // Broad triangular folds redirect the window and lamp reflections as the jar turns.
+    vec2 tile=point.xz*mat2(4.8,-3.1,2.7,5.3);
+    vec2 cell=fract(tile);
+    float face=smoothstep(.47,.53,(cell.x+cell.y)*.5);
+    n=normalize(vec3(.11*(face-.5)+.043*sin(floor(tile.y)*4.3),1.,.093*(.5-face)));
+  }
   vec3 bounce=reflect(-view,n);
   vec3 p=(windowInverse*vec4(point,1.)).xyz, r=(windowInverse*vec4(bounce,0.)).xyz;
   float t=-p.z/min(r.z,-.0001);
@@ -137,6 +145,13 @@ void main() {
   vec3 reflected=mix(vec3(.81,.88,.84),sky,.72);
   float alpha=wet+windowLight+sheen+lip+glint*.24;
   vec3 color=(water*wet+reflected*windowLight+vec3(.38,.52,.51)*sheen+vec3(.69,.74,.66)*lip+vec3(.99,.72,.40)*glint*.24)/alpha;
+  if (paper>.5) {
+    float fold=clamp(.51+4.6*dot(n.xz,view.xz),0.,1.);
+    vec3 silver=mix(vec3(.29,.38,.38),vec3(.68,.75,.71),fold)*(.38+.62*daylight);
+    float lampFold=smoothstep(.86,.997,dot(bounce,lampRay))*(1.-step(.08,daylight));
+    color=mix(silver,vec3(.92,.94,.88),pane*daylight*(.45+.38*fold))+vec3(.82,.58,.31)*lampFold;
+    alpha=.90;
+  }
   gl_FragColor=vec4(color,min(.91,alpha)*smoothstep(0.,.009,depth));
 }`;
 
@@ -145,7 +160,7 @@ export function createShallowPool(scene,glass,desk) {
   mesh.setEnabled(false);
   mesh.alphaIndex=0;
   const mat=new ShaderMaterial('Still water · casement reflection',scene,{vertexSource,fragmentSource},{
-    attributes:['position','uv'],uniforms:['world','worldViewProjection','windowInverse','opening','stileWidth','daylight','eye','lamp'],
+    attributes:['position','uv'],uniforms:['world','worldViewProjection','windowInverse','opening','stileWidth','daylight','paper','eye','lamp'],
     samplers:['garden'],needAlphaBlending:true,
   });
   mat.backFaceCulling=false;
@@ -155,6 +170,7 @@ export function createShallowPool(scene,glass,desk) {
   mat.setFloat('stileWidth',win.stileWidth);
   mat.setTexture('garden',win.photo);
   mat.onBindObservable.add(()=>{
+    mat.setFloat('paper',isPapercut(scene) ? 1 : 0);
     mat.setVector3('eye',scene.activeCamera.globalPosition);
     mat.setFloat('daylight',desk.weather==='night' ? .055 : desk.weather==='rain' ? .46 : 1);
     mat.setVector3('lamp',desk.lamp.light.getAbsolutePosition());

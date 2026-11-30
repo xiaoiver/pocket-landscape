@@ -1,3 +1,4 @@
+import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {readModelBytes} from './embedded-model.js';
 import {presetKey} from './preset-library.js';
@@ -203,7 +204,10 @@ async function start(){
   }
   const rosettes = base.find(mesh => mesh.name === 'Living moss · rosettes');
   const bank = base.find(mesh => mesh.name === 'Cushion moss · continuous bank');
-  for (const mesh of [bank,rosettes]) prepareWatercolor(mesh?.material,'moss');
+  for (const mesh of [bank,rosettes]) {
+    prepareWatercolor(mesh?.material,'moss');
+    preparePapercut(mesh?.material,'moss');
+  }
   const shoots = prepareMossCushions(scene, bank, rosettes, {
     lightweight: forceLightweight, settled: drainage?.gravel.isEnabled(),
   });
@@ -232,7 +236,7 @@ async function start(){
   const fox = base.find(mesh => mesh.name.startsWith('Fox ·'));
   fox.computeWorldMatrix(true);
   const setLensEnabled = installDepthOfField(scene,camera,fox.getBoundingInfo().boundingBox.centerWorld);
-  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled);
+  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled,life);
   engine.runRenderLoop(()=>{life.update();glass.update();scene.render();});
   await scene.whenReadyAsync();
   function setLighting(mode) {

@@ -1,6 +1,9 @@
 import {Effect, PostProcess, Texture} from '@babylonjs/core';
+import {setHandmadeSurface} from './handmade-surface.js';
+import {clayFinish,cyanotypeFinish,engravingFinish,papercutFinish,watercolorFinish} from './scene-finishes.js';
+import {setPapercut} from './papercut.js';
 import {setWatercolor} from './watercolor.js';
-import {labelButton, wording} from './interface-language.js';
+import {wording} from './interface-language.js';
 
 // Work on the composited camera image so the glass, foliage cutouts and
 // newly placed meshes all share the same ink and colour treatment.
@@ -50,46 +53,59 @@ void main() {
   gl_FragColor=vec4(clamp(mix(paint,ink,.76*edge),0.0,1.0),1.0);
 }`;
 
-const styles = ['natural','cel','watercolor'];
+const finishes={watercolor:watercolorFinish,papercut:papercutFinish,clay:clayFinish,
+  engraving:engravingFinish,cyanotype:cyanotypeFinish};
+const shaders={cel:'terrariumCel'};
+for (const [style,source] of Object.entries(finishes)) {
+  shaders[style]='terrarium_'+style;
+  Effect.ShadersStore[shaders[style]+'PixelShader']=source;
+}
+
 const labels = {
   natural: wording('自然','Natural'),
   cel: wording('动漫','Cel'),
   watercolor: wording('植物水彩','Botanical watercolor'),
+  papercut: wording('纸雕剧场','Paper theatre'),
+  clay: wording('定格黏土','Stop-motion clay'),
+  engraving: wording('铜版植物图谱','Botanical engraving'),
+  cyanotype: wording('蓝晒标本','Cyanotype'),
 };
 
-export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled) {
-  const button=document.getElementById('cel-style');
+export function installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled,life) {
+  const picker=document.getElementById('style-select');
+  const control=document.getElementById('cel-style');
+  for (const [value,label] of Object.entries(labels)) picker.add(new Option(label,value));
   const engine=scene.getEngine();
   const key='pocket-landscape.render-style';
-  let style, cel;
+  let style, finish;
   let editing=false;
-  function nextStyle() {
-    return styles[(styles.indexOf(style)+1)%styles.length];
-  }
   function select(value) {
     style=value;
     animalLighting.cel=style==='cel';
-    cel?.dispose(camera);
-    cel=null;
+    finish?.dispose(camera);
+    finish=null;
     setLensEnabled?.(style==='natural' && !editing);
+    setHandmadeSurface(scene,style);
+    life?.setStopMotion?.(style==='clay');
+    setPapercut(scene,style==='papercut');
     setWatercolor(scene,style==='watercolor');
     glass.setWatercolorRim(style==='watercolor');
-    if (style==='cel') {
-      cel=new PostProcess('Cel shading','terrariumCel',['pixel'],null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
-      cel.onApply=effect => {
+    if (shaders[style]) {
+      finish=new PostProcess(labels[style],shaders[style],['pixel'],null,1,camera,Texture.BILINEAR_SAMPLINGMODE,engine);
+      finish.onApply=effect => {
         const canvas=engine.getRenderingCanvas();
         effect.setFloat2('pixel',1.2/canvas.clientWidth,1.2/canvas.clientHeight);
       };
     }
-    button.dataset.style=style;
-    labelButton(button,wording(`当前为${labels[style]}风格，切换到${labels[nextStyle()]}`,
-      `${labels[style]} rendering. Switch to ${labels[nextStyle()]}`));
+    picker.value=style;
+    control.dataset.style=style;
+    picker.title=wording(`渲染风格 · ${labels[style]}`,`Rendering style · ${labels[style]}`);
   }
   let preferred;
   try {preferred=localStorage.getItem(key);} catch { /* Offline storage may be unavailable. */ }
-  select(styles.includes(preferred) ? preferred : 'natural');
-  button.addEventListener('click',() => {
-    select(nextStyle());
+  select(Object.hasOwn(labels,preferred) ? preferred : 'natural');
+  picker.addEventListener('change',() => {
+    select(picker.value);
     try {localStorage.setItem(key,style);} catch { /* Keep the current session choice. */ }
   });
   return value => {

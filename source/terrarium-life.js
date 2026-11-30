@@ -264,6 +264,7 @@ export function installTerrariumLife(scene, camera, meshes, glass, {enabled = tr
   const preference = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)');
   const state = {time: 0, motion: false};
   let plantsOn = true, motesOn = true;
+  let stopMotion=false, lastPose=-1;
   const records = [];
   const byMesh = new Map();
   const atlases = new Map();
@@ -315,6 +316,7 @@ export function installTerrariumLife(scene, camera, meshes, glass, {enabled = tr
   syncMotion();
   return {
     motes: motes.mesh,
+    setStopMotion(value) {stopMotion=value;lastPose=-1;},
     get plantsOn() { return plantsOn; },
     get motesOn() { return motesOn; },
     setPlants(value) { plantsOn = value; syncMotion(); },
@@ -330,6 +332,12 @@ export function installTerrariumLife(scene, camera, meshes, glass, {enabled = tr
         cooldown = 0.14;
       }
       if (state.motion) state.time += step;
+      // Shoot the plant animation on twos at 24 fps. Input and rendering still
+      // update every frame, including the camera, editor and moving window rain.
+      const poseFrame=Math.floor(state.time*12);
+      const poseTime=stopMotion ? poseFrame/12 : state.time;
+      const poseChanged=!stopMotion || !state.motion || lastPose!==poseFrame;
+      lastPose=state.motion ? poseFrame : -1;
       let attention = 0;
       for (const record of records) {
         const target = record.mesh === hovered ? 1 : 0;
@@ -337,8 +345,10 @@ export function installTerrariumLife(scene, camera, meshes, glass, {enabled = tr
         record.pulseTarget = Math.max(0, record.pulseTarget - step * 0.4);
         record.pulse += (record.pulseTarget - record.pulse) * (1 - Math.exp(-step * 3.2));
         const gain = state.motion ? 1 + Math.min(0.7, 0.45 * record.hover + 0.55 * record.pulse) : 0;
-        record.bend.influence = gain * Math.sin(state.time * 0.62 + record.phase);
-        record.nod.influence = gain * Math.sin(state.time * 0.34 + record.phase * 1.37 + 1.1);
+        if (poseChanged) {
+          record.bend.influence = gain * Math.sin(poseTime * 0.62 + record.phase);
+          record.nod.influence = gain * Math.sin(poseTime * 0.34 + record.phase * 1.37 + 1.1);
+        }
         if (state.motion) attention = Math.max(attention, record.hover, record.pulse);
       }
       if (motes.mesh.isEnabled()) {
