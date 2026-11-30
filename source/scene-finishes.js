@@ -33,25 +33,28 @@ vec4 quadrant(vec3 a,vec3 b,vec3 c,vec3 d) {
 }
 void main() {
   vec2 p=vUV/pixel;
-  float tooth=grain(p*vec2(.43,.68));
-  float cloud=grain(p*.036)+.45*grain(p*.095);
-  float radius=1.7+.8*cloud;
+  float tooth=.64*grain(p*vec2(.43,.68))+.36*grain(p*vec2(.11,.79));
+  float wetness=grain(p*.036);
+  float radius=1.45+1.35*wetness;
   vec2 x=vec2(radius,0.), y=vec2(0.,radius);
   vec3 c=sampleAt(vec2(0.)), left=sampleAt(-x), right=sampleAt(x);
   vec3 up=sampleAt(y), down=sampleAt(-y);
   vec4 paint=quadrant(c,left,up,sampleAt(y-x))+quadrant(c,right,up,sampleAt(y+x))
             +quadrant(c,left,down,sampleAt(-y-x))+quadrant(c,right,down,sampleAt(x-y));
-  vec3 wash=paint.rgb/paint.a;
+  vec3 surround=(up+down+left+right)*.25;
+  vec3 wash=mix(paint.rgb/paint.a,c,.18+.22*smoothstep(.06,.32,length(c-surround)));
   float light=value(wash);
-  vec3 pigment=mix(vec3(light),wash,1.17);
-  // Translucent pigment reveals warm sizing in the highlights. Deeper washes
-  // collect in the paper tooth and along the dark side of a colour boundary.
-  float dilute=.07+.27*smoothstep(.15,.94,light);
-  vec3 support=vec3(.99,.954,.876);
-  vec3 color=mix(pigment*vec3(.93,.98,1.02),support,dilute);
-  float edge=max(0.,value((up+down+left+right)*.25-c));
-  float settling=(.51-tooth)*.047+(.69-cloud)*.070+min(.12,edge*.48);
-  color-=settling*(.30+.70*sin(3.14159*light))*vec3(.86,.79,.64);
+  vec3 pigment=clamp(mix(vec3(light),wash,1.12),.012,1.);
+  // A glaze filters the paper underneath. More dye collects on the painted
+  // side of a boundary, including coloured marks of nearly equal luminance.
+  float edge=max(0.,value(surround-c))+.25*max(0.,length(c-value(c))-length(surround-value(surround)));
+  float density=.91-.20*smoothstep(.16,.88,light)+min(.31,1.18*edge);
+  density+=(.5-tooth)*.14*(1.-smoothstep(.65,.98,light));
+  density+=(.5-wetness)*.045*sin(3.14159*light);
+  vec3 paper=vec3(.992,.978,.941)*(.991+.017*tooth);
+  vec3 color=paper*pow(pigment,vec3(density));
+  float lift=.035+.18*smoothstep(.30,.94,light);
+  color=mix(color,paper,lift);
   gl_FragColor=vec4(clamp(color,0.,1.),1.);
 }`;
 

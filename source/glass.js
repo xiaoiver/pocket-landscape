@@ -356,11 +356,16 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
             gl_FragColor=vec4(vec3(white),.80*smoothstep(.18,.79,rim));
             return;
           }
-          vec2 around = normalize(p.xz);
-          float arc = max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
-          float stroke = smoothstep(.77,.99,arc) * smoothstep(-.48,.52,normalize(n).y);
-          vec3 pigment = mix(vec3(.25,.34,.30),vec3(1.,.98,.87),stroke);
-          gl_FragColor = vec4(pigment*reflectedLight,.10+.83*stroke);
+          vec3 N=normalize(n),V=normalize(eye-p);
+          vec2 around=normalize(p.xz);
+          float arc=max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
+          float pane=glassStudio(reflect(-V,N)).x;
+          float crown=smoothstep(-.37,.60,N.y);
+          float reserve=.92*crown*smoothstep(.62,.98,arc)*(.60+.40*pane);
+          float lowerEdge=.19*smoothstep(.65,.95,arc)*smoothstep(.06,.79,-N.y);
+          float coverage=reserve+lowerEdge;
+          vec3 pigment=(vec3(1.,.99,.92)*reserve+vec3(.24,.39,.42)*lowerEdge)/max(coverage,.001);
+          gl_FragColor=vec4(pigment*reflectedLight,coverage);
         }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight','bluePrint','eye'],needAlphaBlending:true});
       paintedRim.onBindObservable.add(() => {
         const effect=paintedRim.getEffect();

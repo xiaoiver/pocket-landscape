@@ -195,6 +195,7 @@ export function prepareFoliage(scene, meshes) {
       velvet(m,.10);
       continue;
     }
+    prepareWatercolor(m,canopy || (fittonia && !scan) ? 'blade' : 'specimen');
     const tissue = m.subSurface;
     tissue.isTranslucencyEnabled = true;
     // Tint direct backlight as well as HDR irradiance with the original leaf pigment.
