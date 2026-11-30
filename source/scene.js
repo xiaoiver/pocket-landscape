@@ -78,7 +78,7 @@ async function start(){
   };
   for (const book of books.meshes) shadows.addShadowCaster(book,false);
   const ground=MeshBuilder.CreateGround('Paper tabletop',{width:350,height:350},scene);ground.receiveShadows=true;
-  const desk = {lamp,books,table:ground,windowRay:ray};
+  const desk = {lamp,books,table:ground,windowRay:ray,casement,weather:'sun'};
   const floorMat=new StandardMaterial('Warm stone',scene);floorMat.specularColor=Color3.Black();floorMat.disableLighting=false;
   // Leave headroom for the sunlit surface and its PCF shadows.
   floorMat.diffuseColor.setAll(.66);
@@ -237,6 +237,7 @@ async function start(){
   await scene.whenReadyAsync();
   function setLighting(mode) {
     const raining=mode==='rain', night=mode==='night';
+    desk.weather=mode;
     casement.setLighting(mode);
     lamp.setLit(night);
     sun.setEnabled(!night);

@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {bankSurface,nearPool,placePool,poolGeometry,readPool} from '../source/shallow-pool.js';
+import {soilLevel} from '../source/editor-soil.js';
+import {createLooseSoil} from '../source/loose-soil.js';
+
+const bed=()=>.32;
+const pool=placePool(0,0,bed);
+assert.deepEqual(readPool(pool),pool);
+assert.equal(readPool({x:5,z:0,level:1}),null);
+assert.equal(readPool(undefined),null);
+assert.ok(nearPool(pool,0,0) && !nearPool(pool,1,1));
+assert.ok(placePool(0,0,x=>.8+.5*x).level<.8);
+const floor=(x,z)=>bankSurface(pool,x,z,bed());
+assert.equal(floor(1,1),bed());
+const clean=poolGeometry(pool,floor,1.31);
+const island=(x,z)=>bankSurface(pool,x,z,.19+soilLevel([[0,0,'shore']],x,z));
+const filled=poolGeometry(pool,island,1.31);
+function area({positions:p}) {
+  let a=0;
+  for (let i=0;i<p.length;i+=9) {
+    assert.ok([p[i+1],p[i+4],p[i+7]].every(y=>y===pool.level));
+    a+=Math.abs((p[i+3]-p[i])*(p[i+8]-p[i+2])-(p[i+6]-p[i])*(p[i+5]-p[i+2]))*.5;
+  }
+  return a;
+}
+assert.ok(area(filled)>0 && area(filled)<area(clean)*.9);
+for (let i=0;i<filled.positions.length;i+=3) assert.ok(Math.hypot(filled.positions[i],filled.positions[i+2])>.08);
+assert.equal(poolGeometry(pool,()=>pool.level+.01,1.31).indices.length,0);
+const rim=placePool(1.2,0,bed);
+const edge=poolGeometry(rim,(x,z)=>bankSurface(rim,x,z,.32),1.28);
+for (let i=0;i<edge.positions.length;i+=3) assert.ok(Math.hypot(edge.positions[i],edge.positions[i+2])<=1.28001);
+const loose=createLooseSoil();
+loose.add(0,0,bed,true);
+const saved=loose.serialize();
+assert.equal(saved.marks[0][2],'shore');
+const copy=createLooseSoil();
+copy.restore(saved);copy.erase(0);
+assert.equal(copy.depth(0,0),0);

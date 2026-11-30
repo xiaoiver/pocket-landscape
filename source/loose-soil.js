@@ -1,7 +1,7 @@
 import {bowlLipAt,bowlShoulderHeight} from './slant-bowl.js';
 
 const half=16, size=2*half+1, step=1.32/half, area=step*step;
-const repose=.94, scoopVolume=.082;
+const repose=.94, scoopVolume=.082, shoreVolume=.009;
 export const spillSectors=48;
 const cells=[], inside=new Uint8Array(size*size);
 for (let j=0;j<size;j++) for (let i=0;i<size;i++) {
@@ -41,7 +41,8 @@ export function createLooseSoil() {
     load(spilled,data?.spilled);
     marks.length=0;
     for (const p of (Array.isArray(data?.marks) ? data.marks.slice(0,72) : [])) {
-      if (Array.isArray(p) && p.length===2 && p.every(Number.isFinite)) marks.push(p);
+      if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
+            (p.length===2 || (p.length===3 && p[2]==='shore'))) marks.push(p);
     }
   }
   function depth(x,z) {
@@ -54,18 +55,18 @@ export function createLooseSoil() {
     for (let n=0;n<4;n++) if (inside[indices[n]]) {h+=weights[n]*depths[indices[n]];sum+=weights[n];}
     return sum ? h/sum : 0;
   }
-  function add(x,z,baseHeight) {
+  function add(x,z,baseHeight,shore=false) {
     const ground=new Float64Array(depths.length),weights=new Float64Array(depths.length),capacity=new Float64Array(depths.length);
     const overflow=new Float64Array(spillSectors);
     let sum=0;
     for (const c of cells) {
       ground[c.k]=baseHeight(c.x,c.z);
       capacity[c.k]=Math.max(0,c.ceiling-ground[c.k]);
-      weights[c.k]=Math.exp(-((c.x-x)**2+(c.z-z)**2)/.052);
+      weights[c.k]=Math.exp(-((c.x-x)**2+(c.z-z)**2)/(shore ? .012 : .052));
       if (weights[c.k]<.00001) weights[c.k]=0;
       sum+=weights[c.k];
     }
-    for (const {k} of cells) depths[k]+=weights[k]*scoopVolume/(area*sum);
+    for (const {k} of cells) depths[k]+=weights[k]*(shore ? shoreVolume : scoopVolume)/(area*sum);
     // Transfer equal volumes between neighboring columns. Only loose soil
     // moves; established terrain, roots and drainage stay in place.
     for (let pass=0;pass<100;pass++) {
@@ -95,14 +96,14 @@ export function createLooseSoil() {
       if (largest<.0001) break;
     }
     overflow.forEach((v,i)=>spilled[i]+=v);
-    marks.push([x,z]);
+    marks.push(shore ? [x,z,'shore'] : [x,z]);
     return overflow;
   }
   function erase(index) {
-    const [x,z]=marks.splice(index,1)[0];
+    const [x,z,kind]=marks.splice(index,1)[0];
     // Lift one scoop from the nearest remaining loose material, without
     // pulling settled dirt on the table back through the glass.
-    let left=scoopVolume/area;
+    let left=(kind==='shore' ? shoreVolume : scoopVolume)/area;
     const distance=c=>(c.x-x)**2+(c.z-z)**2;
     const near=cells.filter(c=>depths[c.k]>0).sort((a,b)=>distance(a)-distance(b));
     for (const {k} of near) {
