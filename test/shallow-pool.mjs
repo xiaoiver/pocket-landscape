@@ -26,6 +26,23 @@ function area({positions:p}) {
 assert.ok(area(filled)>0 && area(filled)<area(clean)*.9);
 for (let i=0;i<filled.positions.length;i+=3) assert.ok(Math.hypot(filled.positions[i],filled.positions[i+2])>.08);
 assert.equal(poolGeometry(pool,()=>pool.level+.01,1.31).indices.length,0);
+// A strip of exposed soil splits the pool. The printed shoreline must follow
+// both banks at the same physical offset, independent of their slope.
+for (const slope of [.18,.76]) {
+  const halfWidth=.079;
+  const split=poolGeometry(pool,x=>pool.level+slope*(halfWidth-Math.abs(x)),1.31);
+  const sides=new Set();
+  for (let i=0;i<split.indices.length;i++) {
+    const [depth,distance]=split.uvs.slice(2*i,2*i+2);
+    const x=split.positions[3*i],z=split.positions[3*i+2];
+    if (depth===0) assert.equal(distance,0);
+    if (depth>0 && Math.abs(z)<.04 && Math.abs(x)<.145) {
+      assert.ok(Math.abs(distance-(Math.abs(x)-halfWidth))<1e-6);
+      sides.add(Math.sign(x));
+    }
+  }
+  assert.equal(sides.size,2);
+}
 const rim=placePool(1.2,0,bed);
 const edge=poolGeometry(rim,(x,z)=>bankSurface(rim,x,z,.32),1.28);
 for (let i=0;i<edge.positions.length;i+=3) assert.ok(Math.hypot(edge.positions[i],edge.positions[i+2])<=1.28001);

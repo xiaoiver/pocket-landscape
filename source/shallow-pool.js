@@ -1,5 +1,6 @@
 import {isPapercut} from './papercut.js';
-import {Mesh,ShaderMaterial,VertexData} from '@babylonjs/core';
+import {isEngraving} from './handmade-surface.js';
+import {Constants,Mesh,ShaderMaterial,VertexData} from '@babylonjs/core';
 
 const reach=.57;
 const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
@@ -53,26 +54,42 @@ export function poolDepth(pool,heightAt,limit,x,z) {
 // shallows are possible. Interpolated crossings keep the shoreline smooth.
 export function poolGeometry(pool,heightAt,limit) {
   const positions=[],indices=[],uvs=[];
-  const segments=42,extent=.5;
-  function emit(p) {
-    indices.push(positions.length/3);
-    positions.push(p.x,pool.level,p.z);
-    uvs.push(p.d,0);
+  const segments=42,extent=.5,step=2*extent/segments,band=.085;
+  const x0=pool.x-extent,z0=pool.z-extent;
+  const shoreSq=new Float32Array((segments+1)**2).fill(band*band);
+  const vertices=[];
+  // Only the near bank carries contour cuts. Measure from the actual clipped
+  // segments so a steep island and a gently shelving shore have the same line width.
+  function traceBank(a,b) {
+    const dx=b.x-a.x,dz=b.z-a.z,lengthSq=dx*dx+dz*dz;
+    const col0=Math.max(0,Math.ceil((Math.min(a.x,b.x)-band-x0)/step));
+    const col1=Math.min(segments,Math.floor((Math.max(a.x,b.x)+band-x0)/step));
+    const row0=Math.max(0,Math.ceil((Math.min(a.z,b.z)-band-z0)/step));
+    const row1=Math.min(segments,Math.floor((Math.max(a.z,b.z)+band-z0)/step));
+    for (let j=row0;j<=row1;j++) for (let i=col0;i<=col1;i++) {
+      const x=x0+i*step-a.x,z=z0+j*step-a.z;
+      const t=lengthSq ? Math.min(1,Math.max(0,(x*dx+z*dz)/lengthSq)) : 0;
+      const k=j*(segments+1)+i;
+      shoreSq[k]=Math.min(shoreSq[k],(x-t*dx)**2+(z-t*dz)**2);
+    }
   }
   function triangle(a,b,c) {
     if (a.d<=0 && b.d<=0 && c.d<=0) return;
-    if (a.d>0 && b.d>0 && c.d>0) {emit(a);emit(b);emit(c);return;}
+    if (a.d>0 && b.d>0 && c.d>0) {vertices.push(a,b,c);return;}
     const wet=[];
-    let prev=c;
+    let prev=c,firstCrossing;
     for (const p of [a,b,c]) {
       if ((prev.d>0)!==(p.d>0)) {
         const t=prev.d/(prev.d-p.d);
-        wet.push({x:prev.x+(p.x-prev.x)*t,z:prev.z+(p.z-prev.z)*t,d:0});
+        const crossing={x:prev.x+(p.x-prev.x)*t,z:prev.z+(p.z-prev.z)*t,d:0};
+        wet.push(crossing);
+        if (firstCrossing) traceBank(firstCrossing,crossing);
+        else firstCrossing=crossing;
       }
       if (p.d>0) wet.push(p);
       prev=p;
     }
-    for (let i=1;i<wet.length-1;i++) {emit(wet[0]);emit(wet[i]);emit(wet[i+1]);}
+    for (let i=1;i<wet.length-1;i++) vertices.push(wet[0],wet[i],wet[i+1]);
   }
   let last;
   for (let j=0;j<=segments;j++) {
@@ -80,13 +97,18 @@ export function poolGeometry(pool,heightAt,limit) {
     for (let i=0;i<=segments;i++) {
       const x=pool.x+extent*(2*i/segments-1);
       const d=poolDepth(pool,heightAt,limit,x,z);
-      row.push({x,z,d});
+      row.push({x,z,d,index:j*(segments+1)+i});
       if (i && last) {
         triangle(last[i-1],row[i-1],last[i]);
         triangle(last[i],row[i-1],row[i]);
       }
     }
     last=row;
+  }
+  for (const p of vertices) {
+    indices.push(positions.length/3);
+    positions.push(p.x,pool.level,p.z);
+    uvs.push(p.d,p.d>0 ? Math.sqrt(shoreSq[p.index]) : 0);
   }
   return {positions,indices,uvs};
 }
@@ -97,23 +119,28 @@ attribute vec3 position;
 attribute vec2 uv;
 uniform mat4 world,worldViewProjection;
 varying vec3 point;
-varying float depth;
+varying vec2 waterDepthAndBank;
 void main() {
   point=(world*vec4(position,1.)).xyz;
-  depth=uv.x;
+  waterDepthAndBank=uv;
   gl_Position=worldViewProjection*vec4(position,1.);
 }`;
 
 const fragmentSource=`
 precision highp float;
 varying vec3 point;
-varying float depth;
+varying vec2 waterDepthAndBank;
 uniform mat4 windowInverse;
 uniform vec4 opening;
-uniform float stileWidth,daylight,paper;
+uniform float stileWidth,daylight,paper,engraving;
 uniform vec3 eye,lamp;
 uniform sampler2D garden;
+float bankCut(float shore,float offset,float width) {
+  float aa=max(.0003,fwidth(shore)*.55);
+  return 1.-smoothstep(width-aa,width+aa,abs(shore-offset));
+}
 void main() {
+  float depth=waterDepthAndBank.x;
   vec3 view=normalize(eye-point);
   // The water is still. Only the very shallow meniscus bends the reflection.
   float edge=(1.-smoothstep(.001,.025,depth));
@@ -138,6 +165,43 @@ void main() {
   float windowLight=pane*(.22+.94*fresnel)*daylight;
   vec3 lampRay=normalize(lamp-point);
   float glint=smoothstep(.982,.996,dot(bounce,lampRay))*(1.-step(.08,daylight));
+  if (engraving>.5) {
+    float shore=waterDepthAndBank.y;
+    float wetEdge=smoothstep(0.,.013,shore);
+    // The back of the window frame is dark in the reflection. Its panes and
+    // the reflected lamp reserve paper according to the same rays as still water.
+    float skyValue=dot(sky,vec3(.213,.715,.072));
+    float daylightPrint=pane*daylight*step(.08,daylight);
+    float lampFacing=dot(bounce,lampRay);
+    float lampPrint=(1.-step(.08,daylight))*(.25*smoothstep(.982,.997,lampFacing)
+                                            +.75*smoothstep(.9965,.9997,lampFacing));
+    float reserve=clamp(daylightPrint*(.43+.65*skyValue)+lampPrint,0.,1.);
+    // The cuts run across the reflected light and stay still on orbit.
+    vec2 sheet=p.xz;
+    if (daylight<.08) {
+      vec2 towardLamp=normalize(lamp.xz);
+      sheet=vec2(dot(point.xz,vec2(-towardLamp.y,towardLamp.x)),dot(point.xz,towardLamp));
+    }
+    float phase=53.*sheet.y+.30*sin(11.*sheet.x+5.*sheet.y)+.13*sin(23.*sheet.x-8.*sheet.y);
+    float footprint=max(.001,fwidth(phase));
+    float wave=1.-smoothstep(.09-.5*footprint,.09+.5*footprint,abs(fract(phase)-.5));
+    float row=floor(phase);
+    float nick=.48+.32*sin(43.*sheet.x+row*2.39)+.20*sin(71.*sheet.x-1.7*row);
+    float broken=smoothstep(.30,.75,nick);
+    float cuts=mix(wave*broken,.08,smoothstep(.32,.85,footprint));
+    float wash=(.09+.21*(1.-daylight))*(1.-reserve);
+    float ripples=cuts*(.43+.30*(1.-daylight))*(1.-.74*reserve)*wetEdge;
+    float silt=smoothstep(.15,.79,.5+.25*sin(29.*point.x+19.*point.z)+.25*cos(33.*point.z));
+    float lip=bankCut(shore,.007,.0018)*(.32+.48*silt);
+    float echo=bankCut(shore,.027+.002*sin(29.*p.x),.0015)*silt*.54;
+    float ink=clamp(wash+max(ripples,max(lip,echo)*(1.-.48*reserve)),0.,1.);
+    vec3 reflectedLight=mix(vec3(.68,.74,.70),sky,.60)*daylightPrint*(.40+.50*fresnel)
+                      +vec3(.98,.83,.60)*lampPrint*.82;
+    // Add the reflected light to the visible bed; replace the camera's ink
+    // channel independently so the substrate's stippling gives way to water.
+    gl_FragColor=vec4(reflectedLight*wetEdge,.5*(1.-.90*ink));
+    return;
+  }
   float wet=.15+.15*smoothstep(0.,.065,depth);
   float sheen=(.08+.12*fresnel)*daylight;
   float lip=(1.-smoothstep(.004,.015,depth))*(.045+.085*pane)*daylight;
@@ -160,7 +224,7 @@ export function createShallowPool(scene,glass,desk) {
   mesh.setEnabled(false);
   mesh.alphaIndex=0;
   const mat=new ShaderMaterial('Still water · casement reflection',scene,{vertexSource,fragmentSource},{
-    attributes:['position','uv'],uniforms:['world','worldViewProjection','windowInverse','opening','stileWidth','daylight','paper','eye','lamp'],
+    attributes:['position','uv'],uniforms:['world','worldViewProjection','windowInverse','opening','stileWidth','daylight','paper','engraving','eye','lamp'],
     samplers:['garden'],needAlphaBlending:true,
   });
   mat.backFaceCulling=false;
@@ -169,10 +233,14 @@ export function createShallowPool(scene,glass,desk) {
   mat.setVector4('opening',win.opening);
   mat.setFloat('stileWidth',win.stileWidth);
   mat.setTexture('garden',win.photo);
-  mat.onBindObservable.add(()=>{
+  mesh.onBeforeRenderObservable.add(()=>{
+    const engraving=isEngraving(scene);
+    mat.alphaMode=engraving ? Constants.ALPHA_ONEONE_ONEZERO : Constants.ALPHA_COMBINE;
+    mat.setFloat('engraving',engraving ? 1 : 0);
     mat.setFloat('paper',isPapercut(scene) ? 1 : 0);
     mat.setVector3('eye',scene.activeCamera.globalPosition);
     mat.setFloat('daylight',desk.weather==='night' ? .055 : desk.weather==='rain' ? .46 : 1);
+    if (desk.weather==='night') desk.lamp.light.computeTransformedInformation();
     mat.setVector3('lamp',desk.lamp.light.getAbsolutePosition());
   });
   mesh.material=mat;
