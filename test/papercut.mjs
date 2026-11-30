@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {NullEngine,Scene} from '@babylonjs/core';
+import {Matrix,MeshBuilder,NullEngine,PBRMaterial,Scene} from '@babylonjs/core';
 import {createDeskLamp} from '../source/desk-lamp.js';
-import {setPapercut} from '../source/papercut.js';
+import {preparePapercut,setPapercut} from '../source/papercut.js';
 
 const engine=new NullEngine();
 const scene=new Scene(engine);
@@ -32,6 +32,32 @@ try {
   assert.deepEqual(Array.from(mesh.getVerticesData('position')),round);
   setPapercut(scene,true);
   assert.deepEqual(mesh.getVerticesData('position'),pleated);
+
+  // The baked preview and the editor's recentered copy can share one material.
+  // Replacing a uniform with a material-wide cached origin would shift the plies.
+  const baked=MeshBuilder.CreateBox('Baked fox',{size:.5},scene);
+  const copy=baked.clone('Editor fox');
+  copy.makeGeometryUnique();
+  baked.bakeTransformIntoVertices(Matrix.Translation(0,0,1));
+  baked.material=copy.material=new PBRMaterial('Animal',scene);
+  preparePapercut(baked.material,'fox');
+  const stock=baked.material.pluginManager.getPlugin('Cut paper stock');
+  const origins=[],pigments=[];
+  const effect={setFloat2:(_name,...v)=>origins.push(v),setFloat3:(_name,...v)=>pigments.push(v)};
+  function draw(target) {
+    const defines={};
+    stock.prepareDefines(defines,scene);
+    stock.hardBindForSubMesh(null,scene,engine,{effect,materialDefines:defines,getRenderingMesh:()=>target});
+  }
+  draw(baked);
+  copy.rotation.y=Math.PI/2;
+  copy.computeWorldMatrix(true);
+  draw(copy);
+  setPapercut(scene,false);
+  draw(copy);
+  assert.deepEqual(origins,[[.75,2],[-.25,2]]);
+  assert.equal(pigments.length,2);
+  assert.deepEqual(pigments[0],pigments[1]);
 } finally {
   scene.dispose();
   engine.dispose();

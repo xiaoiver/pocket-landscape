@@ -1,4 +1,5 @@
 import {MaterialPluginBase,PBRMaterial} from '@babylonjs/core';
+import {figurePaper,figurePaperCode} from './paper-figurines.js';
 
 const paperScenes=new WeakSet();
 const foldLampShade=new WeakMap();
@@ -57,6 +58,8 @@ class PaperStock extends MaterialPluginBase {
   constructor(material,kind) {
     super(material,name,233,{CUT_PAPER:false,PAPER_MOSS:false,PAPER_BLADE:false,PAPER_CANOPY:false,PAPER_FERN:false,PAPER_SHADE:false,PAPER_PAGES:false});
     this.kind=kind;
+    this.dye=figurePaper[kind];
+    this.registerForExtraEvents=Boolean(this.dye);
     this._enable(true);
   }
   prepareDefines(defines,scene) {
@@ -68,7 +71,19 @@ class PaperStock extends MaterialPluginBase {
     defines.PAPER_SHADE=defines.CUT_PAPER && this.kind==='shade';
     defines.PAPER_PAGES=defines.CUT_PAPER && this.kind==='pages';
   }
+  getUniforms() {
+    if (this.dye) return {externalUniforms:['paperFigureBounds','paperFigureInk']};
+  }
+  hardBindForSubMesh(_buffer,_scene,_engine,subMesh) {
+    if (!subMesh.materialDefines?.CUT_PAPER) return;
+    // The editor recentres the preset fox before cloning it. Both versions
+    // must put a given sheet at the same depth relative to the figurine.
+    const {minimum,maximum}=subMesh.getRenderingMesh().getBoundingInfo().boundingBox;
+    subMesh.effect.setFloat2('paperFigureBounds',minimum.z,1/Math.max(.001,maximum.z-minimum.z));
+    subMesh.effect.setFloat3('paperFigureInk',...this.dye);
+  }
   getCustomCode(stage) {
+    if (this.dye) return figurePaperCode(stage);
     const glow=`
       #ifdef PAPER_SHADE
         varying float paperGlow;
