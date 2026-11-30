@@ -4,6 +4,7 @@ import {MaterialPluginBase,PBRMaterial,Texture} from '@babylonjs/core';
 
 const active=new WeakMap();
 const name='Handmade surface';
+export const isEngraving=scene=>active.get(scene)==='engraving';
 
 export function setHandmadeSurface(scene,style) {
   const next=style==='clay' || style==='engraving' ? style : undefined;
