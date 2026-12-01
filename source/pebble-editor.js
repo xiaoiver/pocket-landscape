@@ -15,7 +15,6 @@ import {createPresetMoss} from './preset-moss.js';
 import {measureRoute,readRoute} from './path-route.js';
 import {installPathTool} from './path-tool.js';
 import {samplePresetGround} from './preset-ground.js';
-import {installPresetLibrary} from './preset-library.js';
 import {createSoilInclusions} from './soil-inclusions.js';
 import {preparePebbleMaterial} from './pebble-material.js';
 import {createDrainageGravel} from './drainage.js';
@@ -67,7 +66,7 @@ function readLayout(storageKey,slope) {
   };
 }
 
-export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, desk, {preset,storageKey=blankKey,slope=false}={}) {
+export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, desk, {library,preset,storageKey=blankKey,slope=false}) {
   let active = !preset;
   const wasm = Uint8Array.from(atob(document.getElementById('havok-wasm').textContent), c => c.charCodeAt(0));
   const havok = await HavokPhysics({wasmBinary:wasm, locateFile:name => new URL(name,document.baseURI).href});
@@ -275,12 +274,16 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     return {pool,drainage:preset ? undefined : true,name:layout.name,route,looseSoil:loose.serialize(),lamp:lampPosition,books:bookPosition,rocks:[...rocks.placed.values()],erasedMoss:originalMoss?.serialize(),animals:[...animals.placed.values()],edits:authored?.serialize(),vessel:vessel.type,sealed:vessel.sealed,mounds,patches,plants:[...plants.planted.values()],stones:pieces};
   }
   let deleted = false;
-  const closeSceneMenu = installPresetLibrary(preset || slope ? snapshot : undefined,slope ? 'pebble-slope' : 'fern-path',key => {
-    if (key !== storageKey) return;
-    deleted = true; // Suppress autosave, including the final pagehide save.
-    const url = new URL(location.href);
-    for (const param of ['mode','preset','copy']) url.searchParams.delete(param);
-    location.replace(url.href);
+  library.setEditor({
+    kind:slope ? 'pebble-slope' : 'fern-path',
+    snapshot:preset || slope ? snapshot : undefined,
+    onDelete(key) {
+      if (key !== storageKey) return;
+      deleted = true; // Suppress autosave, including the final pagehide save.
+      const url = new URL(location.href);
+      for (const param of ['mode','preset','copy']) url.searchParams.delete(param);
+      location.replace(url.href);
+    },
   });
   function save() {
     if (!active || deleted) return;
@@ -833,7 +836,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     active = value;
     pathTool?.show(active && tool==='path');
     preset?.pathSoil?.setEnabled(!active || !route);
-    closeSceneMenu();
+    library.close();
     books.positionAt(value ? bookPosition : undefined);
     lamp.positionAt(value ? lampPosition : undefined);
     if (value && !vessel.sealed) vessel.parkCork();

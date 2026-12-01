@@ -75,7 +75,7 @@ button:focus-visible,.repo-link:focus-visible{outline:2px solid var(--fern);outl
 .dock{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 12px)}
 .dock .tool-row{min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
 .tool-row button{flex:none}
-body:not(.editing) #preset-trigger,body:not(.editing) #preset-sheet,.editing #editor-trigger,
+.editing #editor-trigger,
 body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#history-tools,.sheet){display:none}
 #editor-tools{display:flex;align-items:center}
 .editor-tools:not(.tool-row) button[aria-pressed=true],
@@ -88,7 +88,7 @@ body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#h
 #preset-sheet button{min-width:44px;min-height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--fern)}
 #preset-sheet button:hover{background:#e8ebdf}
 #preset-sheet button:focus-visible{outline-offset:-3px}
-.preset-actions{display:flex;gap:4px;margin-bottom:6px}
+.preset-actions{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
 #vessel-tools,#plant-sheet,#stone-sheet{width:max-content;padding:3px;border-radius:25px}
 #plant-sheet{max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
 .dock .trigger{width:44px;height:44px}
@@ -133,6 +133,7 @@ body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#h
       </a>
       <section class="sheet" id="preset-sheet" aria-labelledby="preset-trigger" hidden>
         <div class="preset-actions">
+          <button id="export-postcard" aria-label="导出明信片（PNG）" data-en="Export postcard (PNG)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
           <button id="return-to-preview" aria-label="返回初始场景预览" data-en="Return to the original scene preview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           <button id="open-blank" aria-label="打开空瓶造景台" data-en="Open blank-jar workspace"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v7c0 2 4 4 9 4s9-2 9-4v-5M3 10c0 2 4 4 9 4 2 0 4-.3 5.5-.9M3 10c0-1.6 3-3.2 7-3.7M17 2v8m-4-4h8"/></svg></button>
           <button id="new-fern-path" aria-label="从蕨间小径原景新建" data-en="Start from the original Fern Path"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v9c0 3 16 3 16 0v-6M3 8c2 2 7 3 11 2M8 8C6 4 9 2 14 2c0 4-2 6-6 6zm9-2h5m-2.5-2.5v5"/></svg></button>

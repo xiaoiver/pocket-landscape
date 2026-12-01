@@ -5,7 +5,7 @@ import {openPebbleEditor} from './pebble-editor.js';
 import {newPresetId, presetKey} from './preset-library.js';
 import {wording} from './interface-language.js';
 
-export function installPresetEditorMode({scene, glass, shadows, loadPlantedModel, desk, preset, onModeChange}) {
+export function installPresetEditorMode({scene, glass, shadows, loadPlantedModel, desk, library, preset, onModeChange}) {
   const button = document.getElementById('editor-trigger');
   const feedback = document.getElementById('editor-feedback');
   const params = new URLSearchParams(location.search);
@@ -67,7 +67,7 @@ export function installPresetEditorMode({scene, glass, shadows, loadPlantedModel
           shoots:shoots.map(batch=>({...batch,mesh:clone(batch.mesh,true)}))};
         editable.grounds = [preset.grounds[0],editable.moss.bank];
       }
-      const editor = await openPebbleEditor(scene,editGlass,shadows,loadPlantedModel,desk,{preset:editable,storageKey:presetKey(copyId)});
+      const editor = await openPebbleEditor(scene,editGlass,shadows,loadPlantedModel,desk,{library,preset:editable,storageKey:presetKey(copyId)});
       return value => {
         for (const mesh of originals) mesh.setEnabled(!value);
         root.setEnabled(value);

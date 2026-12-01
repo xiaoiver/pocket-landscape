@@ -29,6 +29,8 @@ In cyanotype, the moss and desk take on different depths of Prussian blue. Ferns
 
 Select the pencil to edit a working copy of Fern Path from the current camera angle and in the same weather. On first use, a message beside the pencil shows while the tools initialize. Select the eye to view the original, then the pencil to resume your edits. With the hand tool, tap a rock, path pebble, plant or fox, then tap the ground to move it or press Delete or Backspace to remove it. Tap the original moss bed with the eraser to expose a patch of soil, then use a planting tool to replant it. Open the folder to save a named copy, reopen a previous one, or start from the original scene. Each copy is stored independently in this browser.
 
+In preview or edit mode, open the folder at the top right and select the camera to download a PNG postcard. It captures the current framing, weather and rendering style, with toolbars and editing guides left out of the picture.
+
 In the editor’s scene menu, choose “Start from Pebble Slope” to pour pebbles down a planted bank. With the hand tool, select either rock at the foot of the slope and tap a new spot on the soil. Pour again to see how the path changes.
 
 Tap the soil with the droplet to place or relocate a shallow pool. The soil tool uses smaller scoops near water. Build out a bank or raise a little island, then orbit to catch the reflection of the window panes. In botanical engraving, broken lines trace the new shoreline and the paper shows through where the water catches the window or the desk lamp at night.

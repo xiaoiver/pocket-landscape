@@ -2,7 +2,7 @@ import {prepareHandmadeSurface} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {readModelBytes} from './embedded-model.js';
-import {presetKey} from './preset-library.js';
+import {installPresetLibrary, presetKey} from './preset-library.js';
 import {installPresetEditorMode} from './preset-editor-mode.js';
 import {openPebbleEditor} from './pebble-editor.js';
 import {localizeInterface, wording} from './interface-language.js';
@@ -126,6 +126,7 @@ async function start(){
   const editorMode = query.get('mode') === 'build';
   const editingPreset = editorMode && query.get('preset') === 'fern-path';
   let mist;
+  const library = installPresetLibrary(canvas);
   installWeather(setLighting);
   if (editorMode && !editingPreset) {
     document.body.classList.add('editing');
@@ -141,7 +142,7 @@ async function start(){
     glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],{forceLightweight,sunlight:sun,layers});
     const slope = query.get('preset')==='pebble-slope';
     const key = slope ? presetKey(query.get('copy'),'pebble-slope') || presetKey('draft','pebble-slope') : undefined;
-    await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{storageKey:key,slope});
+    await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{library,storageKey:key,slope});
     installRenderStyle(scene,camera,animalLighting,glass);
     engine.runRenderLoop(() => {glass.update();scene.render();});
     await scene.whenReadyAsync();
@@ -272,7 +273,7 @@ async function start(){
     ctx.putImageData(mode==='sun' ? img : overcastDesk,0,0);
     texture.update();
   }
-  await installPresetEditorMode({scene,glass,shadows,loadPlantedModel,desk,
+  await installPresetEditorMode({scene,glass,shadows,loadPlantedModel,desk,library,
     preset:{base,specimens,fragmentMaterial,pathSoil,moss:bank && {bank,rosettes,shoots},pathMesh:pathStones[0],grounds,restHeight},
     onModeChange(editing) {
       rockMoss.mesh.isVisible=!editing;
