@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bankSurface,nearPool,placePool,poolGeometry,readPool} from '../source/shallow-pool.js';
+import {bankSurface,nearPool,placePool,poolEntry,poolGeometry,readPool} from '../source/shallow-pool.js';
 import {soilLevel} from '../source/editor-soil.js';
 import {createLooseSoil} from '../source/loose-soil.js';
 
@@ -14,6 +14,19 @@ const floor=(x,z)=>bankSurface(pool,x,z,bed());
 assert.equal(floor(1,1),bed());
 const clean=poolGeometry(pool,floor,1.31);
 const island=(x,z)=>bankSurface(pool,x,z,.19+soilLevel([[0,0,'shore']],x,z));
+const pose=(x,above)=>({x,y:pool.level+above,z:0});
+// The ring starts where a glancing fall crossed the surface, between samples.
+const drop=poolEntry(pool,floor,1.31,pose(-.08,.03),pose(.12,-.02));
+assert.ok(Math.abs(drop.x-.04)<1e-8 && drop.z===0);
+assert.equal(poolEntry(pool,floor,1.31,pose(.7,.03),pose(.7,-.02)),null);
+assert.equal(poolEntry(pool,island,1.31,pose(0,.03),pose(0,-.02)),null);
+assert.equal(poolEntry(pool,floor,1.31,pose(0,-.01),pose(.03,-.02)),null);
+assert.equal(poolEntry(pool,floor,1.31,pose(0,-.01),pose(0,.02)),null);
+// A chip rolling off an island meets the inner shoreline, even when its
+// underside was already below the level of the water over the preceding step.
+const roll=poolEntry(pool,island,1.31,pose(.06,-.004),pose(.24,-.008));
+assert.ok(roll.x>.06 && roll.x<.24 && island(roll.x,0)<pool.level);
+assert.equal(poolEntry(pool,floor,.1,pose(.12,.04),pose(.12,-.02)),null);
 const filled=poolGeometry(pool,island,1.31);
 function area({positions:p}) {
   let a=0;

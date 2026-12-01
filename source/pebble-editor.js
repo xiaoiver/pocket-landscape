@@ -136,10 +136,10 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   for (const mesh of moss.meshes) shadows.addShadowCaster(mesh);
   shadows.addShadowCaster(soil.mesh);
   const vessel = createEditorVessel(scene,glass,shadows,layout.vessel,layout.sealed,lamp,books);
-  const water=createShallowPool(scene,glass,desk);
+  const water=createShallowPool(scene,glass,desk,heightAt);
   function refreshWater() {
     const limit=pool && Math.min(1.31,glassInnerRadiusAt(pool.level,vesselWalls[vessel.type])-.012);
-    water.rebuild(pool,heightAt,limit);
+    water.rebuild(pool,limit);
   }
   refreshWater();
   const [specimens,base] = preset ? [preset.specimens,preset.base] : await Promise.all([
@@ -169,6 +169,15 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     return material;
   });
   const stones = new Map();
+  const foot=new Vector3(),inverseTurn=new Quaternion();
+  function pebbleFoot(mesh,r,result) {
+    // Support point of the rotated ellipsoid in the world-down direction.
+    mesh.rotationQuaternion.conjugateToRef(inverseTurn);
+    result.set(0,-1,0).applyRotationQuaternionInPlace(inverseTurn);
+    result.set(result.x*r[0],result.y*r[1],result.z*r[2]).normalize();
+    return result.set(result.x*r[0],result.y*r[1],result.z*r[2])
+      .applyRotationQuaternionInPlace(mesh.rotationQuaternion).addInPlace(mesh.position);
+  }
   function attachStone(mesh, seated=false) {
     // Terrain edits and moves can replace the body before the next render.
     mesh.computeWorldMatrix(true);
@@ -191,11 +200,19 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     stone.physics.dispose();
     stone.support = stone.contact = null;
     stone.physics = attachStone(mesh);
+    stone.previousFoot = pool ? pebbleFoot(mesh,stone.r,stone.previousFoot ?? new Vector3()) : null;
   }
   scene.onAfterPhysicsObservable.add(() => {
+    const seconds=scene.getPhysicsEngine().getSubTimeStep()/1000;
+    water.advanceRipples(seconds);
     for (const [mesh,stone] of stones) {
       if (stone.support?.isDisposed) releaseStone(mesh,stone);
       if (stone.support) continue;
+      if (stone.previousFoot) {
+        pebbleFoot(mesh,stone.r,foot);
+        if (water.tracePebble(stone.previousFoot,foot,seconds)) stone.previousFoot=null;
+        else stone.previousFoot.copyFrom(foot);
+      }
       let support = stone.contact;
       stone.contact = null;
       const {x,y,z} = mesh.position;
@@ -219,6 +236,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       stone.physics.dispose();
       stone.physics = attachStone(mesh,true);
       stone.support = support;
+      stone.previousFoot = null;
     }
   });
   function createStone(s) {
@@ -233,7 +251,8 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     const physics = attachStone(mesh,seated);
     if (!seated && tuple(s.velocity,3)) physics.body.setLinearVelocity(Vector3.FromArray(s.velocity));
     if (!seated && tuple(s.spin,3)) physics.body.setAngularVelocity(Vector3.FromArray(s.spin));
-    stones.set(mesh,{r:s.r,t:s.t,physics,support:null,contact:null});
+    const previousFoot=pool && !seated ? pebbleFoot(mesh,s.r,new Vector3()) : null;
+    stones.set(mesh,{r:s.r,t:s.t,physics,support:null,contact:null,previousFoot});
     return mesh;
   }
   function supportKeys() {
@@ -316,6 +335,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   }
   const history = installEditHistory(capture,serialized => {
     select(null);
+    water.clearRipples();
     const next = JSON.parse(serialized);
     bookPosition=next.books;
     books.positionAt(bookPosition);
@@ -831,7 +851,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   });
   document.getElementById('editor-tools').hidden = false;
   return {setActive(value) {
-    if (active && !value) {save();deskSoil.sync();}
+    if (active && !value) {save();deskSoil.sync();water.clearRipples();}
     cancelPour();
     active = value;
     pathTool?.show(active && tool==='path');
