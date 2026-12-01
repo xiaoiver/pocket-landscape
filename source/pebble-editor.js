@@ -520,14 +520,17 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   function select(target) {
     choiceRequest++;
     selected = target;
-    if (animals.placed.has(target?.mesh)) animalKind = animals.placed.get(target.mesh).kind;
+    const animal=animals.placed.get(target?.mesh);
+    const rock=rocks.placed.has(target?.mesh) || target?.item?.canRotate;
+    if (animal) animalKind=animal.kind;
     updateCursor(tool,Boolean(target));
-    document.getElementById('animal-turns').hidden = !animals.placed.has(target?.mesh);
-    showAnimals(animals.placed.has(target?.mesh));
+    showSelectionPanel(animal ? 'animal' : rock ? 'rock' : null);
     ring.hidden = !target;
     move.setAttribute('aria-current',String(Boolean(target)));
     feedback.textContent = '';
-    document.getElementById('move-notice').textContent = target?.deskProp ? (target.deskProp===books ? wording('点选桌面放置书摞','Tap the tabletop to place the books') : wording('点选桌面放置台灯','Tap the tabletop to place the lamp')) : target ? wording('点选落点，或按 Delete / Backspace 删除','Tap a destination, or press Delete / Backspace to remove') : '';
+    const notice=document.getElementById('move-notice');
+    notice.textContent = target?.deskProp ? (target.deskProp===books ? wording('点选桌面放置书摞','Tap the tabletop to place the books') : wording('点选桌面放置台灯','Tap the tabletop to place the lamp')) : target ? wording('点选落点，或按 Delete / Backspace 删除','Tap a destination, or press Delete / Backspace to remove') : '';
+    if (rock) notice.textContent+=wording('。用箭头或 Q / E 转动景石。','. Use the arrows or Q / E to turn the rock.');
   }
   const buttons = [...document.querySelectorAll('[data-editor-tool]')];
   const canvas = scene.getEngine().getRenderingCanvas();
@@ -550,12 +553,13 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     release:pour,
   });
   if (slope) document.getElementById('pour-hint').textContent = wording(
-    '轻点坡面撒 8 颗，长按更多。用手形工具挪开景石再试试。',
-    'Tap the slope for 8 pebbles or hold for more. Move a rock and try again.');
+    '轻点撒 8 颗，长按更多。用手形工具选中景石，转一转再撒。',
+    'Tap for 8 pebbles or hold for more. Select a rock with the hand, turn it and pour again.');
   const viewLabel = canvas.getAttribute('aria-label');
   const editLabel = wording('造景台。点选土面使用当前工具，回车在中央使用。','Landscape editor. Tap the soil to use the selected tool, or press Enter at the center.');
   if (active) canvas.setAttribute('aria-label',editLabel);
-  const paw = document.getElementById('animal-trigger'), sheet = document.getElementById('animal-sheet');
+  const paw = document.getElementById('animal-trigger'), sheet = document.getElementById('selection-sheet');
+  const turns=document.getElementById('selection-turns'), animalGrid=sheet.querySelector('.animals');
   const palettes = ['plant','stone'].map(name => {
     const trigger = document.getElementById(name+'-trigger'), panel = document.getElementById(name+'-sheet');
     const choices = [...panel.querySelectorAll('[data-editor-tool]')];
@@ -577,10 +581,13 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   const choices = [...sheet.querySelectorAll('[data-animal]')];
   let choiceRequest = 0;
   let animalKind = 'fox';
-  function showAnimals(open) {
-    if (open) for (const palette of palettes) palette.close();
-    sheet.hidden = !open;
-    paw.setAttribute('aria-expanded',String(open));
+  function showSelectionPanel(mode) {
+    if (mode) for (const palette of palettes) palette.close();
+    sheet.hidden = !mode;
+    sheet.classList.toggle('rock-turns',mode==='rock');
+    animalGrid.hidden = mode!=='animal';
+    turns.hidden = mode!=='rock' && !animals.placed.has(selected?.mesh);
+    paw.setAttribute('aria-expanded',String(mode==='animal'));
     for (const choice of choices) choice.setAttribute('aria-pressed',String(choice.dataset.animal===animalKind));
   }
   function reflectPourHint() {
@@ -611,12 +618,12 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     }
   });
   paw.addEventListener('click',() => {
-    const open = sheet.hidden;
+    const open = paw.getAttribute('aria-expanded')!=='true';
     if (open && !animals.placed.has(selected?.mesh)) {
       select(null);
       setTool('animal');
     }
-    showAnimals(open);
+    showSelectionPanel(open ? 'animal' : null);
   });
   for (const choice of choices) choice.addEventListener('click',async () => {
     const kind = choice.dataset.animal;
@@ -626,7 +633,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       setTool('animal');
     }
     animalKind = kind;
-    showAnimals(false);
+    showSelectionPanel(null);
     canvas.focus({preventScroll:true});
     const request = ++choiceRequest;
     const loadFailed = wording('加载失败，点选动物重试。','Could not load this figurine. Select it to retry.');
@@ -635,7 +642,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     } catch {
       if (request===choiceRequest) {
         if (pose) animalKind=pose.kind;
-        showAnimals(true);
+        showSelectionPanel('animal');
         feedback.textContent=loadFailed;
       }
       return;
@@ -645,22 +652,35 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     animals.remove(target);
     const mesh = animals.add({kind,x:pose.x,z:pose.z,yaw:pose.yaw});
     select({mesh});
-    showAnimals(false);
+    showSelectionPanel(null);
     commit(before);
   });
   document.addEventListener('pointerdown',event => {
-    if (!sheet.hidden && !sheet.contains(event.target) && !paw.contains(event.target)) showAnimals(false);
+    if (!sheet.hidden && !sheet.contains(event.target) && !paw.contains(event.target)) showSelectionPanel(null);
   });
   document.addEventListener('keydown',event => {
-    if (event.key==='Escape' && !sheet.hidden) {showAnimals(false);paw.focus();}
+    if (event.key==='Escape' && !sheet.hidden) {
+      const trigger=sheet.classList.contains('rock-turns') ? move : paw;
+      showSelectionPanel(null);
+      trigger.focus();
+    }
   });
-  function rotateAnimal(direction) {
-    const pose = animals.placed.get(selected?.mesh);
-    if (!pose) return;
+  function rotateSelection(direction) {
+    const mesh=selected?.mesh;
+    const isRock=rocks.placed.has(mesh) || selected?.item?.canRotate;
+    if (!isRock && !animals.placed.has(mesh)) return false;
     const before = capture();
-    pose.yaw += direction*Math.PI/12;
-    animals.settle(selected.mesh,pose);
+    const angle=direction*Math.PI/12;
+    if (selected.item) authored.rotate(selected.item,angle);
+    else {
+      const collection=isRock ? rocks : animals;
+      const pose=collection.placed.get(mesh);
+      pose.yaw+=angle;
+      collection.settle(mesh,pose);
+    }
+    if (isRock) refreshRockMoss();
     commit(before);
+    return true;
   }
   function removeObject(item,mesh) {
     const rock=rocks.placed.has(mesh) || authoredRocks.includes(mesh);
@@ -687,13 +707,10 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       return;
     }
     const key = event.key.toLowerCase();
-    if (animals.placed.has(selected.mesh) && (key === 'q' || key === 'e')) {
-      event.preventDefault();
-      rotateAnimal(key === 'q' ? 1 : -1);
-    }
+    if ((key==='q' || key==='e') && rotateSelection(key==='q' ? 1 : -1)) event.preventDefault();
   });
-  document.getElementById('animal-left').addEventListener('click',() => rotateAnimal(1));
-  document.getElementById('animal-right').addEventListener('click',() => rotateAnimal(-1));
+  document.getElementById('turn-left').addEventListener('click',() => rotateSelection(1));
+  document.getElementById('turn-right').addEventListener('click',() => rotateSelection(-1));
   async function apply(point, mesh, item, faceId) {
     feedback.textContent = '';
     if (tool === 'move' && !selected) {

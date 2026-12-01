@@ -31,7 +31,7 @@ Select the pencil to edit a working copy of Fern Path from the current camera an
 
 In preview or edit mode, open the folder at the top right and select the camera to download a PNG postcard. It captures the current framing, weather and rendering style, with toolbars and editing guides left out of the picture.
 
-In the editor’s scene menu, choose “Start from Pebble Slope” to pour pebbles down a planted bank. With the hand tool, select either rock at the foot of the slope and tap a new spot on the soil. Pour again to see how the path changes.
+In the editor’s scene menu, choose “Start from Pebble Slope” to pour pebbles down a planted bank. Select a rock with the hand tool, then use the curved arrows or Q / E to turn it in 15° steps. Tap the soil to move it. Try angling both rocks into a funnel toward the pool, then pour again from the same spot. Rock orientations are saved with the layout, and each turn can be undone or redone.
 
 Tap the soil with the droplet to place or relocate a shallow pool. The soil tool uses smaller scoops near water. Build out a bank or raise a little island, then scatter pebbles along the shore. Each pebble that enters the water sends a ring from its point of entry. Faster impacts leave a stronger ripple. Orbit to catch the reflection of the window panes. In botanical engraving, broken lines trace the new shoreline and the paper shows through where the water catches the window or the desk lamp at night.
 

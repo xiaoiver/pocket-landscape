@@ -94,7 +94,9 @@ body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#h
 .dock .trigger{width:44px;height:44px}
 .dock .sheet{left:50%;bottom:calc(100% + 8px);transform:translateX(-50%)}
 .dock button:disabled{opacity:.32;cursor:default}
-#animal-turns{justify-content:center;margin-top:8px}
+#selection-turns{justify-content:center;margin-top:8px}
+#selection-sheet.rock-turns{width:max-content;padding:0;border-radius:25px}
+.rock-turns #selection-turns{margin:0;border:0}
 #editor-tools .icon{width:21px;height:21px}
 @media(max-width:380px){#editor-tools button{width:42px}}
 
@@ -171,7 +173,7 @@ body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#h
           <button data-editor-tool="water" aria-pressed="false" aria-label="点土面放置或移动浅水洼" data-en="Place or relocate the shallow pool on the soil"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-1.6 2.8-6.5 7.9-6.5 12.1a6.5 6.5 0 0 0 13 0c0-4.2-4.9-9.3-6.5-12.1Z"/><path d="M8.6 14.5a3.6 3.6 0 0 0 3.4 3.6"/></svg></button>
           <button id="stone-trigger" aria-label="选择石头" data-en="Choose stones" aria-controls="stone-sheet" aria-expanded="false" aria-pressed="false"></button>
           <button id="plant-trigger" aria-label="选择植物" data-en="Choose a plant" aria-controls="plant-sheet" aria-expanded="false" aria-pressed="false"></button>
-          <button hidden id="animal-trigger" aria-label="小动物" data-en="Figurines" aria-controls="animal-sheet" aria-expanded="false">
+          <button hidden id="animal-trigger" aria-label="小动物" data-en="Figurines" aria-controls="selection-sheet" aria-expanded="false">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="5" cy="10" rx="2" ry="2.6" transform="rotate(-22 5 10)"/><ellipse cx="10" cy="6.5" rx="1.9" ry="2.6"/><ellipse cx="16" cy="7.4" rx="1.9" ry="2.6" transform="rotate(17 16 7.4)"/><path d="M7 16c1.4-1.2 2.2-4.6 5-4.6s3.4 2.9 5.1 4.6c2.1 2.3.5 4.4-2 4-2.3-.4-3.4-1.2-5.8-.4C6.4 20.6 4.8 18 7 16Z"/></svg>
           </button>
           <button data-editor-tool="erase" aria-pressed="false" aria-label="移除物件、苔团或土丘" data-en="Erase an object, moss patch or mound"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 14 10-11 8 7-10 11H9zM7 10l8 7m-4 4h10"/></svg></button>
@@ -206,11 +208,11 @@ body:not(.editing) .dock :is([data-editor-tool],#vessel-trigger,#editor-tools,#h
       <span id="pour-hint" hidden data-en="Tap for 8 pebbles. Hold for more, then release.">轻点撒 8 颗，按住增加，松手撒下。</span>
       <span class="notice" id="move-notice" role="status"></span>
       <span id="editor-feedback" role="status"></span>
-      <section class="sheet" id="animal-sheet" aria-labelledby="animal-trigger" hidden>
+      <section class="sheet" id="selection-sheet" aria-label="物件选项" data-en="Object options" hidden>
         <div class="animals" role="group" aria-label="选择小动物" data-en="Choose a figurine"><!--ANIMALS--></div>
-        <div id="animal-turns" class="editor-tools" hidden>
-          <button id="animal-left" aria-label="向左旋转 15°（Q）" data-en="Rotate left 15° (Q)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10a8 8 0 1 1 .7 6"/></svg></button>
-          <button id="animal-right" aria-label="向右旋转 15°（E）" data-en="Rotate right 15° (E)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6m5.5 0a8 8 0 1 0-.7 6"/></svg></button>
+        <div id="selection-turns" class="editor-tools" hidden>
+          <button id="turn-left" aria-label="向左旋转 15°（Q）" data-en="Rotate left 15° (Q)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10a8 8 0 1 1 .7 6"/></svg></button>
+          <button id="turn-right" aria-label="向右旋转 15°（E）" data-en="Rotate right 15° (E)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6m5.5 0a8 8 0 1 0-.7 6"/></svg></button>
         </div>
       </section>
     </div>

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import {Mesh, NullEngine, Scene, VertexBuffer, VertexData} from '@babylonjs/core';
+import {readFile} from 'node:fs/promises';
+import HavokPhysics from '@babylonjs/havok';
+import {HavokPlugin, Matrix, Mesh, MeshBuilder, NullEngine, Scene, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
+import {editFernPath} from '../source/fern-path-preset.js';
 import {indexPath} from '../source/preset-path.js';
 import {samplePresetGround} from '../source/preset-ground.js';
 
@@ -41,6 +44,28 @@ const moss=mesh('moss',[-.2,.9,-.2, .2,.9,-.2, 0,.9,.2],[0,1,2]);
 const height=samplePresetGround([slope,moss]);
 assert(Math.abs(height(.5,0)-.7)<1e-5);
 assert(Math.abs(height(0,0)-.9)<1e-5);
+
+// Authored rock vertices are baked off-centre. A turn must move the collider
+// around the stone itself and keep older saved translations intact.
+const wasm=await readFile(new URL(import.meta.resolve('@babylonjs/havok/lib/esm/HavokPhysics.wasm')));
+scene.enablePhysics(Vector3.Down(),new HavokPlugin(true,await HavokPhysics({wasmBinary:wasm})));
+const rock=MeshBuilder.CreateBox('Woodland outcrop · test',{width:.6,height:.14,depth:.08},scene);
+rock.bakeTransformIntoVertices(Matrix.Translation(.52,.4,.1));
+const oldEdits={[rock.name]:[.25,-.35]};
+const editor=editFernPath({base:[rock],specimens:[],pathMesh:path},()=>0,()=>0,oldEdits,{type:'open'});
+const item=editor.picked({pickedMesh:rock});
+const hitsRock=(x,z)=>scene.getPhysicsEngine().raycast(new Vector3(x,1,z),new Vector3(x,0,z)).body?.transformNode===rock;
+assert.ok(hitsRock(.48,-.35) && !hitsRock(.25,-.12));
+editor.rotate(item,Math.PI/2);
+assert.ok(!hitsRock(.48,-.35) && hitsRock(.25,-.12));
+editor.move(item,.50,-.35);
+const turned=editor.serialize();
+assert.deepEqual(turned[rock.name],[.5,-.35,Math.PI/2]);
+assert.ok(hitsRock(.5,-.12) && !hitsRock(.25,-.12));
+editor.restore(oldEdits);
+assert.ok(hitsRock(.48,-.35) && !hitsRock(.25,-.12));
+editor.restore(turned);
+assert.ok(hitsRock(.5,-.12) && !hitsRock(.25,-.12));
 scene.dispose();
 engine.dispose();
 console.log('Individual authored stones, seam welding and planted surface heights passed.');

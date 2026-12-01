@@ -1,4 +1,4 @@
-import {PhysicsAggregate, PhysicsShapeType} from '@babylonjs/core';
+import {PhysicsAggregate, PhysicsShapeType, Quaternion, Vector3} from '@babylonjs/core';
 import {enableLeafPicking} from './leaf-picking.js';
 import {glassInnerRadiusAt, vesselWalls} from './glass.js';
 import {fitBowlFoliage} from './slant-bowl.js';
@@ -54,11 +54,12 @@ export function editFernPath({base,specimens,pathMesh}, heightAt, restHeight, sa
       return mesh.position.clone();
     });
     const originalWorld=solid ? [] : meshes.map(mesh=>mesh.getWorldMatrix().clone());
+    const rotations=solid && meshes.map(mesh=>mesh.rotationQuaternion?.clone() ?? Quaternion.FromEulerVector(mesh.rotation));
     const scales=meshes.map(mesh => mesh.scaling.clone());
     const bodies=[];
     if (!solid) foliage.push(id);
     const x=(minX+maxX)/2,z=(minZ+maxZ)/2;
-    objects.set(id,{id,x,z,radius:Math.min(1.2,Math.hypot(maxX-minX,maxZ-minZ)/2),place(dx,dy,dz,removed) {
+    objects.set(id,{id,x,z,canRotate:solid,radius:Math.min(1.2,Math.hypot(maxX-minX,maxZ-minZ)/2),place(dx,dy,dz,removed,yaw=0) {
       for (const body of bodies) body.dispose();
       bodies.length=0;
       // The open preset grows above its rim. Fit those crowns under the
@@ -82,6 +83,13 @@ export function editFernPath({base,specimens,pathMesh}, heightAt, restHeight, sa
         mesh.scaling.copyFrom(scales[i]).scaleInPlace(scale);
         mesh.position.set(origins[i].x*scale+x*(1-scale)+dx,
           origins[i].y*scale+minY*(1-scale)+dy,origins[i].z*scale+z*(1-scale)+dz);
+        if (solid) {
+          // Scanned rock vertices are offset from the mesh origin. Turn the
+          // authored pose about the stone's centre each time, including on undo.
+          mesh.rotationQuaternion ??= Quaternion.Identity();
+          mesh.rotationQuaternion.copyFrom(rotations[i]);
+          if (yaw) mesh.rotateAround(new Vector3(x+dx,0,z+dz),Vector3.Up(),yaw);
+        }
         mesh.computeWorldMatrix(true);
         if (solid && !removed) bodies.push(collider(mesh));
       });
@@ -96,13 +104,16 @@ export function editFernPath({base,specimens,pathMesh}, heightAt, restHeight, sa
   pathMesh.isPickable=true;
 
   for (const [id,pose] of Object.entries(saved || {})) {
-    if (objects.has(id) && (pose===null || (Array.isArray(pose) && pose.length===2 && pose.every(Number.isFinite) && Math.hypot(...pose)<=1.34))) changes.set(id,pose);
+    const item=objects.get(id);
+    if (!item) continue;
+    if (pose===null || (Array.isArray(pose) && (pose.length===2 || (item.canRotate && pose.length===3)) &&
+        pose.every(Number.isFinite) && Math.hypot(pose[0],pose[1])<=1.34)) changes.set(id,pose);
   }
   function settle(item) {
     const pose=changes.get(item.id);
-    const [x,z]=pose || routed.get(item.id) || [item.x,item.z];
+    const [x,z,yaw]=pose || routed.get(item.id) || [item.x,item.z];
     const dy=heightAt(x,z)-restHeight(item.x,item.z);
-    item.place(x-item.x,dy,z-item.z,pose===null || (!pose && omitted.has(item.id)));
+    item.place(x-item.x,dy,z-item.z,pose===null || (!pose && omitted.has(item.id)),yaw);
   }
   function settleAll() {
     for (const item of objects.values()) settle(item);
@@ -126,10 +137,16 @@ export function editFernPath({base,specimens,pathMesh}, heightAt, restHeight, sa
     location:item=>changes.get(item.id) || routed.get(item.id) || [item.x,item.z],
     picked:hit=>objects.get(hit.pickedMesh===pathMesh ? path.faceKeys[hit.faceId] : byMesh.get(hit.pickedMesh)),
     remove:item=>change(item,null),
+    rotate(item,angle) {
+      if (!item.canRotate) return;
+      const [x,z,yaw=0]=changes.get(item.id) || [item.x,item.z];
+      change(item,[x,z,yaw+angle]);
+    },
     move(item,x,z) {
       const r=Math.hypot(x,z), limit=Math.max(.12,1.32-item.radius);
       const factor=r>limit ? limit/r : 1;
-      change(item,[x*factor,z*factor]);
+      const yaw=changes.get(item.id)?.[2];
+      change(item,yaw ? [x*factor,z*factor,yaw] : [x*factor,z*factor]);
     },
   };
 }
