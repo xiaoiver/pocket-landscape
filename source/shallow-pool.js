@@ -3,6 +3,7 @@ import {isEngraving} from './handmade-surface.js';
 import {Constants,Mesh,ShaderMaterial,VertexData} from '@babylonjs/core';
 
 const reach=.57;
+const maxRipples=24, rippleLifetime=.80;
 const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 
 export function readPool(p) {
@@ -48,6 +49,30 @@ export function bankSurface(pool,x,z,bed) {
 
 export function poolDepth(pool,heightAt,limit,x,z) {
   return Math.min(pool.level-heightAt(x,z),limit-Math.hypot(x,z),.35*(1-basinRadius(pool,x,z)));
+}
+
+// Sweep the lowest point of the pebble between physics poses. A rolling pebble
+// can also enter sideways from a bank that lies below the water plane.
+export function poolEntry(pool,heightAt,limit,from,to) {
+  if (to.y>pool.level) return null;
+  const dx=to.x-from.x,dz=to.z-from.z;
+  function wet(t) {
+    const x=from.x+t*dx,z=from.z+t*dz;
+    return Math.abs(x-pool.x)<=reach && Math.abs(z-pool.z)<=reach && poolDepth(pool,heightAt,limit,x,z)>0;
+  }
+  let start=from.y>pool.level ? (from.y-pool.level)/(from.y-to.y) : 0;
+  if (wet(start)) {
+    if (from.y<=pool.level) return null;
+  } else {
+    if (!wet(1)) return null;
+    let end=1;
+    for (let i=0;i<8;i++) {
+      const mid=(start+end)*.5;
+      if (wet(mid)) end=mid; else start=mid;
+    }
+    start=end;
+  }
+  return {x:from.x+start*dx,z:from.z+start*dz};
 }
 
 // Clip each grid triangle at zero water depth. Dry islands and disconnected
@@ -135,6 +160,8 @@ uniform vec4 opening;
 uniform float stileWidth,daylight,paper,engraving;
 uniform vec3 eye,lamp;
 uniform sampler2D garden;
+uniform int rippleCount;
+uniform vec4 impactWaves[${maxRipples}];
 float bankCut(float shore,float offset,float width) {
   float aa=max(.0003,fwidth(shore)*.55);
   return 1.-smoothstep(width-aa,width+aa,abs(shore-offset));
@@ -142,7 +169,6 @@ float bankCut(float shore,float offset,float width) {
 void main() {
   float depth=waterDepthAndBank.x;
   vec3 view=normalize(eye-point);
-  // The water is still. Only the very shallow meniscus bends the reflection.
   float edge=(1.-smoothstep(.001,.025,depth));
   vec3 n=normalize(vec3(edge*.018*sin(31.*point.x+9.*point.z),1.,edge*.014*cos(26.*point.z)));
   if (paper>.5) {
@@ -152,6 +178,24 @@ void main() {
     float face=smoothstep(.47,.53,(cell.x+cell.y)*.5);
     n=normalize(vec3(.11*(face-.5)+.043*sin(floor(tile.y)*4.3),1.,.093*(.5-face)));
   }
+  vec2 tilt=vec2(0.);
+  float crest=0.;
+  float pixel=max(.001,length(fwidth(point.xz))*.55);
+  for (int i=0;i<${maxRipples};i++) {
+    if (i>=rippleCount) break;
+    vec4 wave=impactWaves[i]; // centre xz, age in seconds, impact strength
+    vec2 delta=point.xz-wave.xy;
+    float dist=length(delta);
+    float radius=.010+wave.z*(.28+.18*wave.w);
+    float offset=dist-radius;
+    float width=.012+.009*wave.z+pixel;
+    float ring=1.-smoothstep(0.,width,abs(offset));
+    float weight=wave.w*(1.-smoothstep(.08,${rippleLifetime},wave.z))*ring;
+    tilt+=delta/max(dist,.001)*clamp(offset/width,-1.,1.)*weight;
+    crest+=weight;
+  }
+  if (rippleCount>0) n=normalize(n+vec3(tilt.x,0.,tilt.y)*.85);
+  crest=min(crest,1.)*smoothstep(0.,.008,depth);
   vec3 bounce=reflect(-view,n);
   vec3 p=(windowInverse*vec4(point,1.)).xyz, r=(windowInverse*vec4(bounce,0.)).xyz;
   float t=-p.z/min(r.z,-.0001);
@@ -195,6 +239,7 @@ void main() {
     float lip=bankCut(shore,.007,.0018)*(.32+.48*silt);
     float echo=bankCut(shore,.027+.002*sin(29.*p.x),.0015)*silt*.54;
     float ink=clamp(wash+max(ripples,max(lip,echo)*(1.-.48*reserve)),0.,1.);
+    ink=mix(ink,.96,crest*.85);
     vec3 reflectedLight=mix(vec3(.68,.74,.70),sky,.60)*daylightPrint*(.40+.50*fresnel)
                       +vec3(.98,.83,.60)*lampPrint*.82;
     // Add the reflected light to the visible bed; replace the camera's ink
@@ -216,15 +261,16 @@ void main() {
     color=mix(silver,vec3(.92,.94,.88),pane*daylight*(.45+.38*fold))+vec3(.82,.58,.31)*lampFold;
     alpha=.90;
   }
-  gl_FragColor=vec4(color,min(.91,alpha)*smoothstep(0.,.009,depth));
+  color=mix(color,mix(vec3(.74,.65,.50),vec3(.82,.88,.80),daylight),crest*.70);
+  gl_FragColor=vec4(color,min(.91,alpha+crest*.23)*smoothstep(0.,.009,depth));
 }`;
 
-export function createShallowPool(scene,glass,desk) {
+export function createShallowPool(scene,glass,desk,heightAt) {
   const mesh=new Mesh('Shallow pool',scene);
   mesh.setEnabled(false);
   mesh.alphaIndex=0;
   const mat=new ShaderMaterial('Still water · casement reflection',scene,{vertexSource,fragmentSource},{
-    attributes:['position','uv'],uniforms:['world','worldViewProjection','windowInverse','opening','stileWidth','daylight','paper','engraving','eye','lamp'],
+    attributes:['position','uv'],uniforms:['world','worldViewProjection','windowInverse','opening','stileWidth','daylight','paper','engraving','eye','lamp','rippleCount','impactWaves'],
     samplers:['garden'],needAlphaBlending:true,
   });
   mat.backFaceCulling=false;
@@ -233,7 +279,29 @@ export function createShallowPool(scene,glass,desk) {
   mat.setVector4('opening',win.opening);
   mat.setFloat('stileWidth',win.stileWidth);
   mat.setTexture('garden',win.photo);
+  const waves=new Float32Array(maxRipples*4);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let count=0,pool,limit;
+  mat.setArray4('impactWaves',waves);
+  function tracePebble(from,to,seconds) {
+    if (reduced.matches || !mesh.isEnabled()) return false;
+    const hit=poolEntry(pool,heightAt,limit,from,to);
+    if (!hit) return false;
+    const speed=Math.hypot(to.y-from.y,.5*(to.x-from.x),.5*(to.z-from.z))/seconds;
+    if (count===maxRipples) { waves.copyWithin(0,4); count--; }
+    waves.set([hit.x,hit.z,0,.20+.80*Math.min(1,speed/2.4)],4*count++);
+    return true;
+  }
+  function advanceRipples(seconds) {
+    let expired=0;
+    for (let i=0;i<count;i++) {
+      waves[4*i+2]+=seconds;
+      if (waves[4*i+2]>=rippleLifetime) expired++;
+    }
+    if (expired) { waves.copyWithin(0,4*expired,4*count); count-=expired; }
+  }
   mesh.onBeforeRenderObservable.add(()=>{
+    mat.setInt('rippleCount',reduced.matches ? 0 : count);
     const engraving=isEngraving(scene);
     mat.alphaMode=engraving ? Constants.ALPHA_ONEONE_ONEZERO : Constants.ALPHA_COMBINE;
     mat.setFloat('engraving',engraving ? 1 : 0);
@@ -245,10 +313,11 @@ export function createShallowPool(scene,glass,desk) {
   });
   mesh.material=mat;
   glass.addContents?.([mesh]);
-  function rebuild(pool,heightAt,limit) {
+  function rebuild(nextPool,nextLimit) {
+    pool=nextPool; limit=nextLimit; count=0;
     const data=pool && poolGeometry(pool,heightAt,limit);
     mesh.setEnabled(Boolean(data?.indices.length));
     if (data?.indices.length) Object.assign(new VertexData(),data).applyToMesh(mesh);
   }
-  return {mesh,rebuild};
+  return {mesh,rebuild,tracePebble,advanceRipples,clearRipples() { count=0; }};
 }
