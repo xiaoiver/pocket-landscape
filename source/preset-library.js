@@ -12,15 +12,47 @@ export function presetKey(id, kind='fern-path') {
   return validId(id) && Object.hasOwn(prefixes,kind) ? prefixes[kind]+id : null;
 }
 
-export function installPresetLibrary(currentSnapshot, kind, onDelete) {
+async function downloadPostcard(canvas) {
+  // The garden preserves its drawing buffer. This is the displayed frame,
+  // including the camera effects; the editor guides live in separate elements.
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('Could not encode the garden canvas');
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pocket-landscape-' + new Date().toISOString().replace(/:/g, '-') + '.png';
+  try {
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    // Give the browser's download handler time to open the blob.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
+export function installPresetLibrary(canvas) {
   const trigger = document.getElementById('preset-trigger');
   const panel = document.getElementById('preset-sheet');
+  const postcard = document.getElementById('export-postcard');
+  const preview = document.getElementById('return-to-preview');
+  const form = panel.querySelector('form');
   const list = document.getElementById('preset-copies');
   const name = document.getElementById('preset-name');
   const feedback = document.getElementById('editor-feedback');
   const blank = document.getElementById('open-blank');
-  blank.hidden = !currentSnapshot;
-  panel.querySelector('form').hidden = !currentSnapshot;
+  let editor;
+  const exportError = wording('未能导出明信片，请重试。','Could not export the postcard. Please try again.');
+  postcard.addEventListener('click',async () => {
+    if (postcard.disabled) return;
+    close();
+    trigger.focus();
+    postcard.disabled = true;
+    if (feedback.textContent === exportError) feedback.textContent = '';
+    try { await downloadPostcard(canvas); }
+    catch { feedback.textContent = exportError; }
+    finally { postcard.disabled = false; }
+  });
   blank.addEventListener('click',() => {
     const url = new URL(location.href);
     url.searchParams.set('mode','build');
@@ -31,7 +63,6 @@ export function installPresetLibrary(currentSnapshot, kind, onDelete) {
   const original = document.getElementById('new-fern-path');
   original.addEventListener('click',() => open(newPresetId(),'fern-path'));
   document.getElementById('new-pebble-slope').addEventListener('click',() => open(newPresetId(),'pebble-slope'));
-  const label = kind==='pebble-slope' ? wording('卵石坡','Pebble Slope') : wording('蕨间小径','Fern Path');
   function open(id,sceneKind) {
     const url = new URL(location.href);
     url.searchParams.set('mode','build');
@@ -75,42 +106,48 @@ export function installPresetLibrary(currentSnapshot, kind, onDelete) {
           feedback.textContent = wording('浏览器无法删除此副本。','The browser could not delete this copy.');
           return;
         }
-        onDelete(key);
+        editor?.onDelete(key);
         renderCopies();
         const remaining = list.querySelectorAll('.copy-name');
         (remaining[index] ?? remaining[index-1] ?? (name.closest('form').hidden ? original : name)).focus();
       });
       list.append(row);
     }
+    const label = editor?.kind==='pebble-slope' ? wording('卵石坡','Pebble Slope') : wording('蕨间小径','Fern Path');
     name.placeholder = label+' '+(copies.length+1);
   }
   window.addEventListener('storage',event => {
     if (event.storageArea !== localStorage || event.newValue !== null ||
         !Object.values(prefixes).some(prefix => event.key?.startsWith(prefix))) return;
-    onDelete(event.key);
+    editor?.onDelete(event.key);
     if (!panel.hidden) renderCopies();
   });
   function show() {
+    const editing = document.body.classList.contains('editing');
+    preview.hidden = !editing;
+    form.hidden = !editing || !editor?.snapshot;
+    blank.hidden = editing && !editor?.snapshot;
     const animal = document.getElementById('animal-trigger');
     if (animal.getAttribute('aria-expanded')==='true') animal.click();
     name.value = '';
     renderCopies();
     panel.hidden = false;
     trigger.setAttribute('aria-expanded','true');
-    document.getElementById('return-to-preview').focus();
+    (postcard.disabled ? original : postcard).focus();
   }
   trigger.addEventListener('click',() => panel.hidden ? show() : close());
   panel.addEventListener('submit',event => {
     event.preventDefault();
+    if (form.hidden || !editor?.snapshot) return;
     const id = newPresetId();
-    const copy = {...currentSnapshot?.(),name:name.value.trim() || name.placeholder};
+    const copy = {...editor.snapshot(),name:name.value.trim() || name.placeholder};
     try {
-      localStorage.setItem(presetKey(id,kind),JSON.stringify(copy));
+      localStorage.setItem(presetKey(id,editor.kind),JSON.stringify(copy));
     } catch {
       feedback.textContent = wording('浏览器无法保存副本。','The browser could not save this copy.');
       return;
     }
-    open(id,kind);
+    open(id,editor.kind);
   });
   document.addEventListener('pointerdown',event => {
     if (!panel.hidden && !panel.contains(event.target) && !trigger.contains(event.target)) close();
@@ -122,5 +159,5 @@ export function installPresetLibrary(currentSnapshot, kind, onDelete) {
     if (!panel.hidden && event.key === 'Escape') {close();trigger.focus();}
   });
   trigger.hidden = false;
-  return close;
+  return {close, setEditor(context) { editor = context; }};
 }
