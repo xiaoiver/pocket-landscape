@@ -55,16 +55,18 @@ async function start(){
     scene.fogEnd=camera.radius+42;
   });
   camera.attachControl(canvas,true);camera.panningSensibility=0;canvas.oncontextmenu=e=>e.preventDefault();
+  const query = new URLSearchParams(location.search);
+  const stoneGarden = query.get('preset')==='staghorn-garden';
   const casement = await createMorningWindow(scene, camera);
   const aim = new Vector3(0,.70,0);
   const ray = aim.subtract(casement.lightEntry).normalize();
-  const sky=new HemisphericLight('Window fill',ray.scale(-1),scene);sky.intensity=.78;sky.groundColor=new Color3(.59,.53,.43);
+  const sky=new HemisphericLight('Window fill',ray.scale(-1),scene);
   const sun=new DirectionalLight('Morning window',ray,scene);
   sun.position=aim.subtract(ray.scale(8));sun.intensity=1.55;
   sun.diffuse=new Color3(1,.94,.82);sun.shadowMinZ=.1;sun.shadowMaxZ=15;
   const sunShadows=new ShadowGenerator(2048,sun);
   sunShadows.useContactHardeningShadow=true;sunShadows.contactHardeningLightSizeUVRatio=.075;sunShadows.filteringQuality=ShadowGenerator.QUALITY_MEDIUM;sunShadows.bias=.0005;sunShadows.normalBias=.003;
-  sunShadows.setDarkness(.33);sun.shadowFrustumSize=5.3;
+  sun.shadowFrustumSize=5.3;
   const books=createDeskBooks(scene,await loadPlantedModel('book-data'),casement);
   const lamp=createDeskLamp(scene,casement,books);
   const animalLighting={cel:false,sun,lamp:lamp.light};
@@ -108,8 +110,8 @@ async function start(){
   // Keep diffuse room fill on the paper without mirroring the studio lights at grazing angles.
   nightDesk.metallicF0Factor=0;
   const hdr=new HDRCubeTexture('data:application/octet-stream;base64,'+document.getElementById('studio-data').textContent,scene,64,false,true,false,false);
-  scene.environmentTexture=hdr;scene.environmentIntensity=.42;
-  const query = new URLSearchParams(location.search);
+  scene.environmentTexture=hdr;
+  setRoomFill('sun');
   const forceLightweight = query.get('glass') === 'lightweight' || matchMedia('(pointer: coarse)').matches;
   const layers = Object.fromEntries(['fog','drops','caustic'].map(name => [name,query.get(name) !== '0']));
   let fittedRadius, glass;
@@ -156,7 +158,7 @@ async function start(){
     camera.alpha = homeAlpha;
     camera.beta = 1.02;
     camera.radius = fit();
-    glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],{forceLightweight,sunlight:sun,layers});
+    glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],{forceLightweight,sunlight:sun,layers,morningDesk:stoneGarden ? desk : undefined});
     await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{library,storageKey:key,kind,previewOnly:!editorMode});
     installRenderStyle(scene,camera,animalLighting,glass);
     engine.runRenderLoop(() => {glass.update();scene.render();});
@@ -249,6 +251,7 @@ async function start(){
   glass = installGlass(scene, camera, hdr, [ground, ...casement.meshes, ...books.meshes, ...lamp.meshes, ...base, ...specimens, ...(drainage ? [drainage.gravel] : []), ...(mossBranchlets ? [mossBranchlets] : []), ...(mossPad?.meshes ?? [])], {
     forceLightweight, sunlight:sun, layers, animateDrops:!matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
+  glass.setSoilSurface(restHeight);
   mist = createMossMist(scene, !glass.highQuality);
   mist.mesh.setEnabled(query.get('mist') !== '0');
   glass.addContents?.([mist.mesh]);
@@ -261,6 +264,20 @@ async function start(){
   const setStyleEditing=installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled,life);
   engine.runRenderLoop(()=>{life.update();glass.update();scene.render();});
   await scene.whenReadyAsync();
+  function setRoomFill(mode) {
+    const morning=stoneGarden && mode==='sun', rain=mode==='rain', night=mode==='night';
+    // A cool sky and weaker ground bounce leave depth between moss cushions
+    // while the directional window light still catches their tips.
+    sky.intensity=night ? .19 : rain ? .25 : morning ? .60 : .78;
+    if (night) sky.diffuse.set(.52,.65,1);
+    else if (rain) sky.diffuse.set(.84,.92,.99);
+    else if (morning) sky.diffuse.set(.91,.96,1);
+    else sky.diffuse.setAll(1);
+    if (morning) sky.groundColor.set(.43,.39,.32);
+    else sky.groundColor.set(.59,.53,.43);
+    scene.environmentIntensity=night ? .11 : rain ? .115 : morning ? .36 : .42;
+    sunShadows.setDarkness(rain ? .74 : morning ? .25 : .33);
+  }
   function setLighting(mode) {
     const raining=mode==='rain', night=mode==='night';
     desk.weather=mode;
@@ -271,17 +288,12 @@ async function start(){
     sun.intensity = raining ? .14 : 1.55;
     if (raining) sun.diffuse.set(.84,.91,1);
     else sun.diffuse.set(1,.94,.82);
-    sky.intensity = night ? .19 : raining ? .25 : .78;
-    if (night) sky.diffuse.set(.52,.65,1);
-    else if (raining) sky.diffuse.set(.84,.92,.99);
-    else sky.diffuse.set(1,1,1);
-    scene.environmentIntensity = night ? .11 : raining ? .115 : .42;
+    setRoomFill(mode);
     if (night) scene.clearColor.set(.055,.075,.115,1);
     else if (raining) scene.clearColor.set(.235,.285,.33,1);
     else scene.clearColor.set(.94,.925,.88,1);
     scene.fogColor.set(scene.clearColor.r,scene.clearColor.g,scene.clearColor.b);
     document.body.classList.toggle('rainy', raining);
-    sunShadows.setDarkness(raining ? .74 : .33);
     ground.material=night ? nightDesk : floorMat;
     floorMat.diffuseColor.setAll(raining ? 1 : .66);
     glass.setLayer?.('caustic', mode==='sun' && layers.caustic);

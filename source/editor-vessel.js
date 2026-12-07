@@ -58,6 +58,7 @@ export function createEditorVessel(scene, glass, shadows, initialType, initially
       cork.position.set(x,corkHeight/2,z);
       if (clearsParkedCork(lamp.position.x,lamp.position.z) && books.clearsCircle(x,z,corkTopRadius)) break;
     }
+    if (type==='bottle' && !sealed) glass.setStopper?.(cork);
   }
   function setSealed(value) {
     sealed = type === 'bottle' && value;
@@ -68,8 +69,11 @@ export function createEditorVessel(scene, glass, shadows, initialType, initially
       cork.position.set(0,neckHeight+.02,0);
       cork.computeWorldMatrix(true);
       lid = new PhysicsAggregate(cork,PhysicsShapeType.CONVEX_HULL,{mass:0,friction:.6},scene);
-    } else {
+      glass.setStopper?.(cork);
+    } else if (type==='bottle') {
       parkCork();
+    } else {
+      glass.setStopper?.(null);
     }
   }
   function setType(next, close = next === 'bottle') {
