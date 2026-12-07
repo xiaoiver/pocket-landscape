@@ -34,6 +34,7 @@ async function buildViewer() {
     '<button class="animal" data-animal="'+id+'" aria-label="'+label+'" data-en="'+english+'" aria-pressed="'+(id==='fox')+'"><img alt="" src="data:image/png;base64,'+
     figurine(id,'png').toString('base64')+'"></button>').join('');
   const models = {'model-data':model, 'specimen-data':specimens, 'book-data':fs.readFileSync(path.join(__dirname,'assets/desk-books.glb'))};
+  models['staghorn-data'] = fs.readFileSync(path.join(__dirname,'assets/specimens/staghorn.glb'));
   for (const id of Object.keys(animalNames)) models['animal-'+id] = figurine(id,'glb');
   const script = bundle.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
   const havokWasm = require.resolve('@babylonjs/havok/lib/esm/HavokPhysics.wasm');

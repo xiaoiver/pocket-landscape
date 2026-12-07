@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import {MeshBuilder, NullEngine, PBRMaterial, Scene, SpotLight, TransformNode, Vector3, VertexBuffer} from '@babylonjs/core';
 import {bindCelKey,setCelLighting} from '../source/cel-leaves.js';
 import {prepareFoliage} from '../source/foliage.js';
+import {createStaghornFern} from '../source/staghorn-fern.js';
+import {readPlants} from '../source/editor-plants.js';
 
 const engine = new NullEngine();
 const scene = new Scene(engine);
@@ -17,9 +19,17 @@ try {
   const fernC = specimen('Fern 02 · C',fernB.material);
   const scan = specimen('Pink Angel Fittonia · harenil');
   const blade = specimen('Canopy 0');
+  const staghorn=createStaghornFern(scene);
+  const bytes=readFileSync(new URL('../source/assets/specimens/staghorn.glb',import.meta.url));
+  const asset=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+  const imported=specimen(asset.nodes.find(node=>node.mesh!==undefined).name);
   const earth = specimen('Earth · planted bank');
   const scanNormals = Array.from(scan.getVerticesData(VertexBuffer.NormalKind));
-  prepareFoliage(scene,[fernB,fernC,scan,blade,earth]);
+  prepareFoliage(scene,[fernB,fernC,scan,blade,staghorn,imported,earth]);
+  const planting=[{kind:'fern',x:0,z:0,yaw:0},{kind:'staghorn',x:.42,z:.11,yaw:1.4}];
+  assert.deepEqual(readPlants(JSON.parse(JSON.stringify(planting))),planting);
+  assert.ok(staghorn.getTotalIndices()>0 && staghorn.getVerticesData(VertexBuffer.NormalKind).every(Number.isFinite));
+  assert.equal(staghorn.material.needAlphaTestingForMesh(staghorn),false);
 
   // One cutout material is shared, but both crowns need their own per-vertex shading.
   assert.ok(fernB.material.pluginManager.getPlugin('Fern leaflet coverage'));
@@ -30,13 +40,14 @@ try {
     assert.ok(colors.every((value,index)=>index%4!==3 || value===1));
     assert.equal(fern.material.clearCoat.isEnabled,true);
   }
-  for (const leaf of [scan,blade,fernB]) {
+  for (const leaf of [scan,blade,fernB,staghorn,imported]) {
     assert.equal(leaf.material.subSurface.isTranslucencyEnabled,true);
     assert.equal(leaf.material.subSurface.isRefractionEnabled,false);
-    assert.equal(leaf.material.backFaceCulling,false);
+    assert.equal(leaf.material.backFaceCulling,leaf===imported);
   }
   assert.ok(blade.material.subSurface.translucencyIntensityTexture);
   assert.equal(scan.material.subSurface.translucencyIntensityTexture,null);
+  assert.equal(imported.material.subSurface.translucencyIntensityTexture,null);
   assert.deepEqual(Array.from(scan.getVerticesData(VertexBuffer.NormalKind)),scanNormals);
   assert.equal(earth.material.subSurface.isTranslucencyEnabled,false);
   assert.equal(earth.material.backFaceCulling,true);
@@ -47,7 +58,7 @@ try {
   lamp.parent=stand;
   const lighting={lamp,sun:{direction:new Vector3(1,-2,1)}};
   setCelLighting(scene,lighting);
-  for (const [mesh,veined,folded] of [[scan,true,false],[blade,false,true],[fernB,false,false]]) {
+  for (const [mesh,veined,folded] of [[scan,true,false],[blade,false,true],[fernB,false,false],[staghorn,false,true],[imported,false,false]]) {
     const defines={};
     mesh.material.pluginManager.getPlugin('Cel leaf paint').prepareDefines(defines,scene);
     assert.deepEqual([defines.CEL_LEAF,defines.CEL_VEINS,defines.CEL_FOLD],[true,veined,folded]);

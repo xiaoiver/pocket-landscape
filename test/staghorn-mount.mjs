@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {MeshBuilder,NullEngine,Quaternion,Scene,Vector3} from '@babylonjs/core';
+import {readPlants} from '../source/editor-plants.js';
+import {glassInnerRadiusAt,vesselWalls} from '../source/glass.js';
+import {rockMountFromHit,settleRockFern,staghornMountFrame} from '../source/staghorn-mount.js';
+
+const scene=new Scene(new NullEngine());
+scene.useRightHandedSystem=true;
+const rock=MeshBuilder.CreateBox('placed outcrop',{size:.6},scene);
+const fern=MeshBuilder.CreateBox('planted fern',{height:1,width:.8,depth:.4},scene);
+const frame=staghornMountFrame(true,new Vector3(.1,-.3,.06),.61);
+const front=new Vector3(0,0,1);
+const baked=Quaternion.RotationAxis(Vector3.Right(),-frame.tilt);
+const localPoint=new Vector3(.04,.10,.30);
+const close=(a,b)=>assert.ok(Vector3.Distance(a,b)<1e-5,`${a} vs ${b}`);
+rock.position.set(-.25,.66,-.13);
+rock.rotation.y=.93;
+const world=rock.computeWorldMatrix(true);
+const hit={pickedMesh:rock,pickedPoint:Vector3.TransformCoordinates(localPoint,world),getNormal:()=>front};
+const mount=rockMountFromHit(hit,1);
+const pose={kind:'staghorn',x:-.25,z:-.13,yaw:2,mount};
+close(Vector3.FromArray(mount.point),localPoint);
+assert.deepEqual(readPlants([pose]),[pose]);
+const {mount:ignored,...ground}=pose;
+assert.deepEqual(readPlants([{...pose,mount:{...mount,normal:[0,0,0]}}]),[ground]);
+
+function verify(vessel) {
+  const point=settleRockFern(fern,pose,rock,frame,vessel);
+  const host=rock.computeWorldMatrix(true),matrix=fern.computeWorldMatrix(true);
+  close(point,Vector3.TransformCoordinates(localPoint,host));
+  close(Vector3.TransformCoordinates(frame.contact,matrix),point);
+  const normal=Vector3.TransformNormal(Vector3.FromArray(mount.normal),host).normalize();
+  close(front.applyRotationQuaternion(baked).applyRotationQuaternion(fern.rotationQuaternion),normal);
+  if (Math.abs(normal.y)<1e-5)
+    close(Vector3.Up().applyRotationQuaternion(baked).applyRotationQuaternion(fern.rotationQuaternion),Vector3.Up());
+  for (const corner of fern.getBoundingInfo().boundingBox.vectorsWorld) {
+    assert.ok(Math.hypot(corner.x,corner.z)<=glassInnerRadiusAt(corner.y,vesselWalls[vessel]));
+  }
+  return fern.scaling.x;
+}
+const original=verify('open');
+rock.position.set(.85,1.35,.12);
+rock.rotation.y=1.26;
+assert.ok(verify('bottle')<original);
+// Even a level top has a deterministic facing that turns with its support.
+mount.normal=[0,1,0];
+verify('open');
+const first=fern.rotationQuaternion.clone();
+rock.rotation.y+=.8;
+verify('open');
+assert.ok(Math.abs(Quaternion.Dot(first,fern.rotationQuaternion))<.99);
+scene.getEngine().dispose();

@@ -1,11 +1,14 @@
-import {Matrix, Mesh, VertexBuffer, VertexData} from '@babylonjs/core';
+import {Matrix, Mesh, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 import {prepareFoliage} from './foliage.js';
 import {enableLeafPicking} from './leaf-picking.js';
 import {glassInnerRadiusAt, vesselWalls} from './glass.js';
+import {createStaghornFern} from './staghorn-fern.js';
+import {settleRockFern,staghornMountFrame,validRockMount} from './staghorn-mount.js';
 
 const varieties = {
   fern: {name:'Fern 02 · B', height:.77},
   fernC: {name:'Fern 02 · C', height:.72},
+  staghorn: {height:.65},
   canopy: {parts:['Canopy 0','Canopy 1','Canopy 2','Canopy 3'], height:.94},
   ivory: {parts:['Fittonia · ivory','Petioles'], height:.57},
   rose: {parts:['Fittonia · rose','Petioles'], height:.49},
@@ -19,7 +22,11 @@ export function readPlants(saved) {
   if (!Array.isArray(saved)) return [];
   return saved.filter(p => p && isPlantTool(p.kind) &&
     Number.isFinite(p.x) && Number.isFinite(p.z) && Math.hypot(p.x,p.z)<=1.33 &&
-    Number.isFinite(p.yaw)).slice(0,maxPlants);
+    Number.isFinite(p.yaw)).slice(0,maxPlants).map(p=>{
+      if (!p.mount || (p.kind==='staghorn' && validRockMount(p.mount))) return p;
+      const {mount,...groundPlant}=p;
+      return groundPlant;
+    });
 }
 
 // The model stores both fittonias' stems in one mesh. The gap between the
@@ -47,16 +54,19 @@ function fittoniaStems(source, kind) {
   return stems;
 }
 
-export function createEditorPlants(scene, sources, glass, shadows, heightAt, vessel, saved, useCopies=false) {
+export function createEditorPlants(scene, {foliage,staghorn,rocks}, glass, shadows, heightAt, vessel, saved, useCopies=false) {
   const templates = new Map(), planted = new Map(), atlases = new Map();
-  const byName = new Map(sources.map(mesh => [mesh.name,mesh]));
+  const byName = new Map(foliage.map(mesh => [mesh.name,mesh]));
   if (!useCopies) {
-    for (const mesh of sources) mesh.setEnabled(false);
-    prepareFoliage(scene,sources);
+    for (const mesh of foliage) mesh.setEnabled(false);
+    prepareFoliage(scene,foliage);
   }
   for (const [kind, variety] of Object.entries(varieties)) {
     let mesh;
-    if (variety.parts) {
+    if (kind==='staghorn') {
+      mesh=staghorn ?? createStaghornFern(scene);
+      prepareFoliage(scene,[mesh]);
+    } else if (variety.parts) {
       const parts = variety.parts.map(name => byName.get(name));
       let stems;
       if (variety.parts.includes('Petioles')) {
@@ -94,11 +104,26 @@ export function createEditorPlants(scene, sources, glass, shadows, heightAt, ves
     let radius = 0;
     const centered = mesh.getVerticesData(VertexBuffer.PositionKind);
     for (let i=0; i<centered.length; i+=3) radius = Math.max(radius,Math.hypot(centered[i],centered[i+2])*scale);
-    templates.set(kind,{mesh,scale,radius,height:variety.height});
+    const mountFrame=kind==='staghorn' && staghornMountFrame(Boolean(staghorn),new Vector3(rootX,rootY,rootZ),height);
+    templates.set(kind,{mesh,scale,radius,height:variety.height,mountFrame});
   }
 
   function settle(mesh, plant) {
-    const {radius,height} = templates.get(plant.kind);
+    const {radius,height,mountFrame} = templates.get(plant.kind);
+    if (plant.mount) {
+      const rock=rocks.surfaceFor(plant.mount.rock);
+      if (rock?.isEnabled(false)) {
+        const point=settleRockFern(mesh,plant,rock,mountFrame,vessel.type);
+        // Keep a soil position too: erasing the support leaves the fern here.
+        const factor=1.32/Math.max(1.32,Math.hypot(point.x,point.z));
+        plant.x=point.x*factor;
+        plant.z=point.z*factor;
+        return;
+      }
+      delete plant.mount;
+    }
+    mesh.rotationQuaternion=null;
+    mesh.rotation.set(0,plant.yaw,0);
     const wall = vesselWalls[vessel.type];
     let x = plant.x, z = plant.z;
     // A move inward can put the roots higher on the slope. Recheck the crown
@@ -119,8 +144,6 @@ export function createEditorPlants(scene, sources, glass, shadows, heightAt, ves
     const {mesh:source} = templates.get(plant.kind);
     const mesh = source.clone('Planted '+plant.kind,null,true);
     mesh.parent = null;
-    mesh.rotationQuaternion = null;
-    mesh.rotation.set(0,plant.yaw,0);
     settle(mesh,plant);
     mesh.receiveShadows = true;
     mesh.setEnabled(true);
@@ -138,6 +161,12 @@ export function createEditorPlants(scene, sources, glass, shadows, heightAt, ves
   for (const plant of saved) add(plant);
   return {
     planted,add,remove,
+    move(mesh,point,mount) {
+      const plant=planted.get(mesh);
+      plant.x=point.x; plant.z=point.z;
+      if (mount) plant.mount=mount; else delete plant.mount;
+      settle(mesh,plant);
+    },
     settleAll() { for (const [mesh,plant] of planted) settle(mesh,plant); },
   };
 }
