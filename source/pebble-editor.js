@@ -127,6 +127,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     }
   }
   const heightAt = soil.heightAt;
+  glass.setSoilSurface?.(heightAt);
   const grounds = new Set([soil.mesh,...(preset?.grounds ?? [])]);
   if (preset) {
     for (const ground of preset.grounds) {
@@ -397,6 +398,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     if (groundChanged) {
       mounds.splice(0,mounds.length,...next.mounds);
       soil.rebuild();
+      glass.setSoilSurface?.(heightAt);
     }
     if (groundChanged || vesselChanged) refreshWater();
     if (authored) {
@@ -494,6 +496,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     const previous = new Map([...stones.keys()].map(mesh=>[mesh,heightAt(mesh.position.x,mesh.position.z)]));
     edit();
     soil.rebuild();
+    glass.setSoilSurface?.(heightAt);
     refreshWater();
     authored?.settleAll();
     moss.rebuild();
