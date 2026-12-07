@@ -164,14 +164,18 @@ export function prepareFoliage(scene, meshes) {
     seen.add(m);
     const name = mesh.name;
     const scan = name.startsWith('Pink Angel Fittonia');
-    const canopy = name.startsWith('Canopy ');
+    // The Tripo fronds have an atlas. Only the procedural plant has its
+    // midribs aligned with U=.5 for the blade masks and paper folds.
+    const atlasFern = name==='Giant staghorn fern';
+    const staghorn = name==='Staghorn fern';
+    const canopy = name.startsWith('Canopy ') || staghorn;
     const fittonia = scan || name.startsWith('Fittonia ·');
     const mossTips = name === 'Living moss · rosettes';
 
     if (fittonia) prepareHandmadeSurface(m,scan ? 'scan' : 'blade');
-    else if (fern || canopy) prepareHandmadeSurface(m,fern ? 'fern' : 'canopy');
+    else if (fern || atlasFern || canopy) prepareHandmadeSurface(m,canopy ? 'canopy' : 'fern');
     if (name.startsWith('Woodland outcrop')) m.roughness = .76;
-    if (!(fern || canopy || fittonia || mossTips)) {
+    if (!(fern || atlasFern || canopy || fittonia || mossTips)) {
       // The closed props and the upward-facing ground use their exterior normals.
       // Keep the imported culling mode on legacy card meshes.
       if (/^(Earth ·|River gravel |Woodland outcrop|Weathered granite|Fox ·|Cushion moss · continuous bank)/.test(name)) {
@@ -180,13 +184,14 @@ export function prepareFoliage(scene, meshes) {
       }
       continue;
     }
-    m.backFaceCulling = false;
-    m.twoSidedLighting = true;
+    // Tripo already modeled both surfaces of each thin frond.
+    m.backFaceCulling = atlasFern;
+    m.twoSidedLighting = !atlasFern;
     if (mossTips) {
       velvet(m,.10);
       continue;
     }
-    preparePapercut(m,fern ? 'fern' : canopy ? 'canopy' : scan ? 'scan' : 'blade');
+    preparePapercut(m,fern || atlasFern ? 'fern' : canopy ? 'canopy' : scan ? 'scan' : 'blade');
     prepareWatercolor(m,canopy || (fittonia && !scan) ? 'blade' : 'specimen');
     prepareCelLeaf(m,fittonia,canopy || (fittonia && !scan));
     const tissue = m.subSurface;
@@ -212,8 +217,13 @@ export function prepareFoliage(scene, meshes) {
       m.metallicF0Factor = .60;
       velvet(m,scan ? .025 : .08);
     } else {
-      m.roughness = .66;
+      m.roughness = staghorn || atlasFern ? .91 : .66;
       m.metallicF0Factor = .72;
+      if (atlasFern) {
+        m.specularIntensity = .48;
+        m.enableSpecularAntiAliasing = true;
+        velvet(m,.08);
+      }
     }
   }
 }

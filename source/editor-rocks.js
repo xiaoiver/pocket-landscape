@@ -1,6 +1,7 @@
 import {prepareRockEngraving} from './handmade-surface.js';
 import {Matrix, PhysicsAggregate, PhysicsShapeType} from '@babylonjs/core';
 import {glassInnerRadiusAt, vesselWalls} from './glass.js';
+import {isOutcrop} from './rock-moss.js';
 
 const scans = ['01','02','03','04','05','06'];
 const modelName = scan => 'Woodland outcrop · '+scan;
@@ -9,6 +10,9 @@ export const maxRocks = 24;
 
 export function createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,sources,saved}) {
   const templates = new Map(), placed = new Map();
+  const authored = preset?.base.filter(isOutcrop) ?? [];
+  const surfaces = new Map(authored.map(mesh=>[mesh.name,mesh]));
+  let nextId = 1;
   for (const scan of scans) {
     const source = sources.find(m=>m.name===modelName(scan));
     prepareRockEngraving(source);
@@ -47,33 +51,43 @@ export function createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,so
     colliders.set(mesh,new PhysicsAggregate(mesh,PhysicsShapeType.MESH,{mass:0,friction:.85,restitution:0},scene));
   }
   function add(pose) {
+    // Two placed copies of the same scan need distinct, persistent mount points.
+    const id = validId(pose.id) && !surfaces.has(pose.id) ? pose.id : nextId++;
+    pose = {...pose,id};
     const mesh = templates.get(pose.scan).mesh.clone('Landscape rock · '+pose.scan,null,true);
     mesh.setEnabled(true);
     mesh.receiveShadows = mesh.isPickable = true;
     glass.addContents?.([mesh]);
     shadows.addShadowCaster(mesh);
     placed.set(mesh,pose);
+    surfaces.set(id,mesh);
     settle(mesh,pose);
   }
   function remove(mesh) {
     colliders.get(mesh).dispose();
     colliders.delete(mesh);
+    surfaces.delete(placed.get(mesh).id);
     placed.delete(mesh);
     glass.removeContents?.([mesh]);
     shadows.removeShadowCaster(mesh);
     mesh.dispose();
   }
+  function validId(id) { return Number.isSafeInteger(id) && id>0 && id<0x7fffffff; }
   function restore(poses) {
     for (const mesh of placed.keys()) remove(mesh);
     if (!Array.isArray(poses)) return;
-    for (const pose of poses.slice(0,maxRocks)) {
+    const saved = poses.slice(0,maxRocks);
+    nextId = 1+Math.max(0,...saved.map(p=>validId(p?.id) ? p.id : 0));
+    for (const pose of saved) {
       if (pose && templates.has(pose.scan) && [pose.x,pose.z,pose.yaw].every(Number.isFinite) &&
           Math.hypot(pose.x,pose.z)<=1.34) add(pose);
     }
   }
   restore(saved);
   return {
-    placed,remove,restore,settle,
+    placed,remove,restore,settle,authored,
+    surfaceId:mesh=>placed.get(mesh)?.id ?? (surfaces.get(mesh.name)===mesh ? mesh.name : undefined),
+    surfaceFor:id=>surfaces.get(id),
     settleAll() {
       for (const [mesh,pose] of placed) settle(mesh,pose);
     },
