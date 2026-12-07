@@ -1,14 +1,12 @@
 import {labelButton, wording} from './interface-language.js';
+import {defaultPreset,scenePresets} from './scene-presets.js';
 
-const prefixes = {
-  'fern-path':'pocket-landscape.fern-path.v1.',
-  'pebble-slope':'pocket-landscape.pebble-slope.v1.',
-};
+const prefixes=Object.fromEntries(Object.keys(scenePresets).map(id=>[id,'pocket-landscape.'+id+'.v1.']));
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(id);
 export function newPresetId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
 }
-export function presetKey(id, kind='fern-path') {
+export function presetKey(id, kind=defaultPreset) {
   return validId(id) && Object.hasOwn(prefixes,kind) ? prefixes[kind]+id : null;
 }
 
@@ -60,9 +58,31 @@ export function installPresetLibrary(canvas) {
     url.searchParams.delete('copy');
     location.assign(url.href);
   });
-  const original = document.getElementById('new-fern-path');
-  original.addEventListener('click',() => open(newPresetId(),'fern-path'));
-  document.getElementById('new-pebble-slope').addEventListener('click',() => open(newPresetId(),'pebble-slope'));
+  const presets = document.getElementById('builtin-presets');
+  const current=new URLSearchParams(location.search);
+  const currentKind=current.get('preset') || (current.get('mode')!=='build' && defaultPreset);
+  for (const [kind,preset] of Object.entries(scenePresets)) {
+    const row=document.getElementById('preset-template-row').content.firstElementChild.cloneNode(true);
+    const view=row.querySelector('.preset-name'), create=row.querySelector('.new-preset');
+    const title=wording(...preset.name);
+    view.textContent=title;
+    view.dataset.preset=kind;
+    if (currentKind===kind && current.get('mode')!=='build') view.setAttribute('aria-current','true');
+    labelButton(view,wording('预览'+title,'Preview '+title));
+    view.addEventListener('click',() => {
+      const url=new URL(location.href);
+      url.searchParams.delete('mode');
+      url.searchParams.delete('copy');
+      if (kind===defaultPreset) url.searchParams.delete('preset');
+      else url.searchParams.set('preset',kind);
+      location.assign(url.href);
+    });
+    create.id='new-'+kind;
+    labelButton(create,wording('从'+title+'新建','Start from '+title));
+    create.addEventListener('click',()=>open(newPresetId(),kind));
+    presets.append(row);
+  }
+  const original=presets.querySelector('.preset-name');
   function open(id,sceneKind) {
     const url = new URL(location.href);
     url.searchParams.set('mode','build');
@@ -113,7 +133,7 @@ export function installPresetLibrary(canvas) {
       });
       list.append(row);
     }
-    const label = editor?.kind==='pebble-slope' ? wording('卵石坡','Pebble Slope') : wording('蕨间小径','Fern Path');
+    const label=wording(...scenePresets[editor?.kind ?? defaultPreset].name);
     name.placeholder = label+' '+(copies.length+1);
   }
   window.addEventListener('storage',event => {

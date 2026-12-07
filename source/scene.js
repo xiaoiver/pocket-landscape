@@ -2,6 +2,7 @@ import {prepareHandmadeSurface} from './handmade-surface.js';
 import {preparePapercut} from './papercut.js';
 import {prepareWatercolor} from './watercolor.js';
 import {readModelBytes} from './embedded-model.js';
+import {defaultPreset,scenePresets} from './scene-presets.js';
 import {installPresetLibrary, presetKey} from './preset-library.js';
 import {installPresetEditorMode} from './preset-editor-mode.js';
 import {openPebbleEditor} from './pebble-editor.js';
@@ -124,25 +125,39 @@ async function start(){
   resize();
   window.addEventListener('resize',resize);
   const editorMode = query.get('mode') === 'build';
-  const editingPreset = editorMode && query.get('preset') === 'fern-path';
+  const requested=query.get('preset');
+  const kind=Object.hasOwn(scenePresets,requested) ? requested : undefined;
+  const layoutPreset=kind && scenePresets[kind].createLayout;
+  if (kind) document.title=wording(...scenePresets[kind].name)+wording(' · 口袋景观',' · Pocket Landscape');
   let mist;
   const library = installPresetLibrary(canvas);
   installWeather(setLighting);
-  if (editorMode && !editingPreset) {
-    document.body.classList.add('editing');
+  if (layoutPreset || (editorMode && kind!==defaultPreset)) {
+    document.body.classList.toggle('editing',editorMode);
+    const copy=presetKey(query.get('copy'),kind) ? query.get('copy') : 'draft';
+    const key=kind ? presetKey(copy,kind) : undefined;
     document.getElementById('return-to-preview').addEventListener('click',() => {
       const url = new URL(location.href);
-      for (const key of ['mode','preset','copy']) url.searchParams.delete(key);
+      url.searchParams.delete('mode');
+      if (!kind) for (const param of ['preset','copy']) url.searchParams.delete(param);
       location.assign(url.href);
     });
+    if (layoutPreset) {
+      const name=wording(...scenePresets[kind].name);
+      canvas.setAttribute('aria-label',name+wording('。拖动环绕，滚轮或双指缩放。','. Drag to orbit and scroll or pinch to zoom.'));
+      document.getElementById('editor-trigger').addEventListener('click',()=>{
+        const url=new URL(location.href);
+        url.searchParams.set('mode','build');
+        url.searchParams.set('copy',copy);
+        location.assign(url.href);
+      });
+    }
     camera.setTarget(new Vector3(0,.98,0));
     camera.alpha = homeAlpha;
     camera.beta = 1.02;
     camera.radius = fit();
     glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],{forceLightweight,sunlight:sun,layers});
-    const slope = query.get('preset')==='pebble-slope';
-    const key = slope ? presetKey(query.get('copy'),'pebble-slope') || presetKey('draft','pebble-slope') : undefined;
-    await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{library,storageKey:key,slope});
+    await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{library,storageKey:key,kind,previewOnly:!editorMode});
     installRenderStyle(scene,camera,animalLighting,glass);
     engine.runRenderLoop(() => {glass.update();scene.render();});
     await scene.whenReadyAsync();

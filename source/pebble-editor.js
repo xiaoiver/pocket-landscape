@@ -1,5 +1,6 @@
+import {defaultPreset,scenePresets,upgradeShoreStones} from './scene-presets.js';
 import HavokPhysics from '@babylonjs/havok';
-import {Color3, HavokPlugin, Matrix, MeshBuilder, PBRMaterial, PhysicsAggregate, PhysicsMotionType, PhysicsShapeType, PointerEventTypes, Ray, Quaternion, Vector3} from '@babylonjs/core';
+import {HavokPlugin, Matrix, PhysicsAggregate, PhysicsMotionType, PhysicsShapeType, PointerEventTypes, Ray, Quaternion, Vector3} from '@babylonjs/core';
 import '@babylonjs/core/Physics/v2/physicsEngineComponent.js';
 import {installPebblePour,tapHandful} from './pebble-pour.js';
 import {installEditorCursor} from './editor-cursor.js';
@@ -17,9 +18,10 @@ import {measureRoute,readRoute} from './path-route.js';
 import {installPathTool} from './path-tool.js';
 import {samplePresetGround} from './preset-ground.js';
 import {createSoilInclusions} from './soil-inclusions.js';
+import {createProceduralPebble,gravelPathName,pebbleSeed} from './procedural-pebble.js';
 import {preparePebbleMaterial} from './pebble-material.js';
 import {createDrainageGravel} from './drainage.js';
-import {blankDrainageLift, createEditorSoil, createSoilCollider, soilLevel} from './editor-soil.js';
+import {blankDrainageLift, createEditorSoil, createSoilCollider} from './editor-soil.js';
 import {createLooseSoil} from './loose-soil.js';
 import {createDeskSoil} from './desk-soil.js';
 import {createEditorVessel} from './editor-vessel.js';
@@ -28,7 +30,7 @@ import {labelButton,wording} from './interface-language.js';
 
 const blankKey = 'pocket-landscape.pebble-garden.v1';
 const maxMounds = 72, maxPatches = 48;
-const tones = ['#a5a19a','#70675a','#b59978','#676d69','#c4b5a0','#585955'];
+const legacyPebbleTones=6;
 const tuple = (v, length) => Array.isArray(v) && v.length === length && v.every(Number.isFinite);
 function readMounds(points, limit) {
   if (!Array.isArray(points)) return [];
@@ -43,37 +45,35 @@ function nearestPoint(points, point, radius) {
   });
   return nearest;
 }
-function readLayout(storageKey,slope) {
+function readLayout(storageKey,kind) {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
+    const saved = storageKey && JSON.parse(localStorage.getItem(storageKey));
     if (saved && typeof saved === 'object') {
+      const stones=(Array.isArray(saved.stones) ? saved.stones : []).filter(s => tuple(s?.p,3) && Math.hypot(s.p[0],s.p[2])<1.38 &&
+          s.p[1]>0 && s.p[1]<(saved.drainage ? 2+blankDrainageLift : 2) && tuple(s.q,4) && tuple(s.r,3) && s.r.every(n=>n>=.004 && n<=.1) &&
+          (Number.isSafeInteger(s.seed) || (Number.isInteger(s.t) && s.t>=0 && s.t<legacyPebbleTones)));
       return {
         pool:readPool(saved.pool),drainage:saved.drainage, name:saved.name, route:readRoute(saved.route), looseSoil:saved.looseSoil, lamp:saved.lamp, books:saved.books, rocks:saved.rocks, edits:saved.edits, animals:saved.animals, erasedMoss:saved.erasedMoss,
         vessel:Object.hasOwn(vesselWalls,saved.vessel) ? saved.vessel : 'open', sealed:saved.sealed === true,
         plants:readPlants(saved.plants), mounds:readMounds(saved.mounds,maxMounds), patches:readMossPatches(saved.patches,maxPatches),
-        stones:(Array.isArray(saved.stones) ? saved.stones : []).filter(s => tuple(s?.p,3) && Math.hypot(s.p[0],s.p[2])<1.38 &&
-          s.p[1]>0 && s.p[1]<(saved.drainage ? 2+blankDrainageLift : 2) && tuple(s.q,4) && tuple(s.r,3) && s.r.every(n=>n>=.004 && n<=.1) &&
-          Number.isInteger(s.t) && s.t>=0 && s.t<tones.length),
+        stones:kind==='staghorn-garden' ? upgradeShoreStones(stones) : stones,
       };
     }
   } catch { /* Storage may be unavailable when browsing a local file. */ }
   const blank = {vessel:'open',sealed:false,mounds:[],patches:[],plants:[],stones:[]};
-  if (!slope) return blank;
-  const mounds=[[-.66,-.48],[-.46,-.35],[-.57,-.12],[-.42,.02],[-.62,.18],[-.52,.38],[-.69,.52]];
-  return {...blank,drainage:true,name:wording('卵石坡','Pebble Slope'),mounds,
-    pool:placePool(.38,.38,(x,z)=>soilLevel(mounds,x,z)+blankDrainageLift),
-    patches:[[-.76,-.48],[-.82,-.34],[-.68,.47]],
-    rocks:[{scan:'06',x:.44,z:.08,yaw:.35},{scan:'03',x:.65,z:-.23,yaw:-.55}],
-  };
+  if (!kind) return blank;
+  const template=scenePresets[kind];
+  return {...blank,drainage:true,name:wording(...template.name),...template.createLayout?.()};
 }
 
-export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, desk, {library,preset,storageKey=blankKey,slope=false}) {
+export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, desk, {library,preset,storageKey=blankKey,kind=preset ? defaultPreset : undefined,previewOnly=false}) {
+  const slope=kind==='pebble-slope';
   let active = !preset;
   const wasm = Uint8Array.from(atob(document.getElementById('havok-wasm').textContent), c => c.charCodeAt(0));
   const havok = await HavokPhysics({wasmBinary:wasm, locateFile:name => new URL(name,document.baseURI).href});
   scene.enablePhysics(new Vector3(0,-8,0),new HavokPlugin(true,havok));
   scene.getPhysicsEngine().setSubTimeStep(1000/90);
-  const layout = readLayout(storageKey,slope);
+  const layout = readLayout(previewOnly ? null : storageKey,kind);
   const {lamp,books,table} = desk;
   let bookPosition=tuple(layout.books,2) && books.canStandAt(...layout.books) ? layout.books : undefined;
   // Older layouts could leave the lamp where the books now stand by default.
@@ -85,7 +85,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     books.positionAt(bookPosition);
     lamp.positionAt(lampPosition);
   }
-  if (preset && !layout.name) layout.name = wording('蕨间小径','Fern Path');
+  if (kind && !layout.name) layout.name=wording(...scenePresets[kind].name);
   const {mounds, patches, stones:saved} = layout;
   let route=preset && layout.route;
   let curve=route && measureRoute(route);
@@ -143,13 +143,21 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     water.rebuild(pool,limit);
   }
   refreshWater();
+  const meshNames=[...rockModelNames,...basePlantNames];
+  if (!preset && (!previewOnly || saved.length)) meshNames.push(gravelPathName);
   const [specimens,base,staghorn] = await Promise.all([
     preset?.specimens ?? loadPlantedModel('specimen-data'),
-    preset?.base ?? loadPlantedModel('model-data',[...rockModelNames,...basePlantNames]),
+    preset?.base ?? loadPlantedModel('model-data',meshNames),
     loadPlantedModel('staghorn-data').then(([mesh]) => mesh).catch(error => {
       console.warn('Using the procedural staghorn fern for this editing session.',error);
     }),
   ]);
+  const gravelSource=!preset && base.find(mesh=>mesh.name===gravelPathName);
+  const pebbleMaterial=preset?.pathMesh.material ?? gravelSource?.material;
+  if (gravelSource) {
+    preparePebbleMaterial(pebbleMaterial);
+    gravelSource.dispose(); // Only the path's existing mineral maps are needed here.
+  }
   const foliage = [...specimens,...base.filter(mesh => basePlantNames.includes(mesh.name))];
   const rocks = createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,sources:base,saved:layout.rocks});
   const plants = createEditorPlants(scene,{foliage,staghorn,rocks},glass,shadows,heightAt,vessel,layout.plants,Boolean(preset));
@@ -167,46 +175,48 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   refreshRockSurfaces();
   const fox = preset?.base.find(mesh => mesh.name.startsWith('Fox ·'));
   const animals = await createEditorAnimals({scene,glass,shadows,loadPlantedModel,fox,heightAt,restHeight,vessel,layout});
-  const palette = tones.map(hex => {
-    const material = new PBRMaterial('River pebble '+hex,scene);
-    material.albedoColor = Color3.FromHexString(hex).toLinearSpace();
-    preparePebbleMaterial(material);
-    material.metallic = 0;
-    return material;
-  });
   const stones = new Map();
-  const foot=new Vector3(),inverseTurn=new Quaternion();
-  function pebbleFoot(mesh,r,result) {
-    // Support point of the rotated ellipsoid in the world-down direction.
+  const foot=new Vector3(),inverseTurn=new Quaternion(),velocity=new Vector3();
+  function pebbleFoot(mesh,result) {
+    // Lowest actual vertex in the current pose, including the worn shoulders.
     mesh.rotationQuaternion.conjugateToRef(inverseTurn);
     result.set(0,-1,0).applyRotationQuaternionInPlace(inverseTurn);
-    result.set(result.x*r[0],result.y*r[1],result.z*r[2]).normalize();
-    return result.set(result.x*r[0],result.y*r[1],result.z*r[2])
+    const positions=mesh.getVerticesData('position');
+    let best=0, furthest=-Infinity;
+    for (let i=0;i<positions.length;i+=3) {
+      const dot=result.x*positions[i]+result.y*positions[i+1]+result.z*positions[i+2];
+      if (dot>furthest) { best=i; furthest=dot; }
+    }
+    return result.set(positions[best],positions[best+1],positions[best+2])
       .applyRotationQuaternionInPlace(mesh.rotationQuaternion).addInPlace(mesh.position);
   }
-  function attachStone(mesh, seated=false) {
+  function attachStone(mesh, [rx,ry,rz], seated=false) {
     // Terrain edits and moves can replace the body before the next render.
     mesh.computeWorldMatrix(true);
-    const physics = new PhysicsAggregate(mesh,PhysicsShapeType.CONVEX_HULL,{mass:seated ? 0 : .05,friction:slope ? .38 : .85,restitution:0},scene);
+    // Use a common density so chips give way to the larger pebbles in a pour.
+    const mass=seated ? 0 : 900*rx*ry*rz;
+    const physics = new PhysicsAggregate(mesh,PhysicsShapeType.CONVEX_HULL,{mass,friction:.38,restitution:0},scene);
     if (!seated) {
       physics.body.setLinearDamping(.5);
       physics.body.setAngularDamping(2);
       physics.body.setCollisionCallbackEnabled(true);
       physics.body.getCollisionObservable().add(({collidedAgainst,point,normal}) => {
-        // A side contact with the jar or another falling pebble is not a landing.
-        if (point && normal && Math.abs(normal.y)>.25 && point.y<=mesh.position.y+.001 &&
-            collidedAgainst.getMotionType()===PhysicsMotionType.STATIC) {
-          stones.get(mesh).contact = collidedAgainst;
-        }
+        const contacts=stones.get(mesh)?.contacts;
+        if (!contacts) return;
+        if (point && normal && Math.abs(normal.y)>.25 && point.y<=mesh.position.y+.001) contacts.add(collidedAgainst);
+        else contacts.delete(collidedAgainst);
       });
+      physics.body.getCollisionEndedObservable().add(({collidedAgainst})=>stones.get(mesh)?.contacts?.delete(collidedAgainst));
     }
     return physics;
   }
   function releaseStone(mesh,stone) {
     stone.physics.dispose();
-    stone.support = stone.contact = null;
-    stone.physics = attachStone(mesh);
-    stone.previousFoot = pool ? pebbleFoot(mesh,stone.r,stone.previousFoot ?? new Vector3()) : null;
+    stone.support = null;
+    stone.contacts = new Set();
+    stone.restTime = 0;
+    stone.physics = attachStone(mesh,stone.r);
+    stone.previousFoot = pool ? pebbleFoot(mesh,stone.previousFoot ?? new Vector3()) : null;
   }
   scene.onAfterPhysicsObservable.add(() => {
     const seconds=scene.getPhysicsEngine().getSubTimeStep()/1000;
@@ -215,50 +225,58 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       if (stone.support?.isDisposed) releaseStone(mesh,stone);
       if (stone.support) continue;
       if (stone.previousFoot) {
-        pebbleFoot(mesh,stone.r,foot);
+        pebbleFoot(mesh,foot);
         if (water.tracePebble(stone.previousFoot,foot,seconds)) stone.previousFoot=null;
         else stone.previousFoot.copyFrom(foot);
       }
-      let support = stone.contact;
-      stone.contact = null;
-      const {x,y,z} = mesh.position;
-      if (slope && y >= heightAt(x,z)-stone.r[1]) {
-        // A collision on the hillside is often the start of a roll. Only
-        // anchor a pebble after it has slowed down on a supporting body.
-        if (!support || stone.physics.body.getLinearVelocity().lengthSquared()>.0036 ||
-            stone.physics.body.getAngularVelocity().lengthSquared()>.25) continue;
+      let support;
+      for (const body of stone.contacts) {
+        if (body.isDisposed) stone.contacts.delete(body);
+        else if (body.getMotionType()===PhysicsMotionType.STATIC) { support=body; break; }
       }
-      // Small chips can cross a thin soil triangle in one physics step.
-      // Also recover pebbles already embedded in a restored or reshaped bed.
-      if (grounds.has(support?.transformNode) || y<=heightAt(x,z)) {
+      const {x,y,z} = mesh.position;
+      if (!support && y < heightAt(x,z)-Math.max(...stone.r)) {
+        // A very small chip can tunnel through the soil between substeps.
         const hit = scene.pickWithRay(new Ray(new Vector3(x,2.2,z),Vector3.Down()),
           ground => grounds.has(ground) && ground.isEnabled() && Boolean(ground.physicsBody));
-        if (hit?.hit && (grounds.has(support?.transformNode) || y<=hit.pickedPoint.y)) {
-          mesh.position.y = hit.pickedPoint.y-.1*stone.r[1];
-          support = hit.pickedMesh.physicsBody;
+        if (hit?.hit && y<hit.pickedPoint.y) {
+          mesh.position.y+=hit.pickedPoint.y-pebbleFoot(mesh,foot).y;
+          support=hit.pickedMesh.physicsBody;
+          stone.physics.dispose();
+          stone.physics=attachStone(mesh,stone.r,true);
         }
       }
-      if (!support || support.isDisposed) continue;
-      stone.physics.dispose();
-      stone.physics = attachStone(mesh,true);
+      if (!support) { stone.restTime=0; continue; }
+      const body=stone.physics.body;
+      if (body.getMotionType()!==PhysicsMotionType.STATIC) {
+        body.getLinearVelocityToRef(velocity);
+        const slow=velocity.lengthSquared()<.0036;
+        body.getAngularVelocityToRef(velocity);
+        stone.restTime=slow && velocity.lengthSquared()<.25 ? stone.restTime+seconds : 0;
+        if (stone.restTime<.12) continue;
+        // Preserve contact with neighbours, including ones already asleep.
+        body.setMotionType(PhysicsMotionType.STATIC);
+        body.setCollisionCallbackEnabled(false);
+      }
+      stone.contacts=null;
       stone.support = support;
       stone.previousFoot = null;
     }
   });
   function createStone(s) {
-    const mesh = MeshBuilder.CreateIcoSphere('Scattered pebble',{radiusX:s.r[0],radiusY:s.r[1],radiusZ:s.r[2],subdivisions:2,flat:false},scene);
+    const seed=pebbleSeed(s);
+    const mesh=createProceduralPebble(scene,seed,s.r,pebbleMaterial);
     mesh.position.copyFromFloats(...s.p);
     mesh.rotationQuaternion = Quaternion.FromArray(s.q).normalize();
-    mesh.material = palette[s.t];
     mesh.receiveShadows = true;
     shadows.addShadowCaster(mesh);
     glass.addContents?.([mesh]);
     const seated = typeof s.support==='string';
-    const physics = attachStone(mesh,seated);
+    const physics = attachStone(mesh,s.r,seated);
     if (!seated && tuple(s.velocity,3)) physics.body.setLinearVelocity(Vector3.FromArray(s.velocity));
     if (!seated && tuple(s.spin,3)) physics.body.setAngularVelocity(Vector3.FromArray(s.spin));
-    const previousFoot=pool && !seated ? pebbleFoot(mesh,s.r,new Vector3()) : null;
-    stones.set(mesh,{r:s.r,t:s.t,physics,support:null,contact:null,previousFoot});
+    const previousFoot=pool && !seated ? pebbleFoot(mesh,new Vector3()) : null;
+    stones.set(mesh,{r:s.r,seed,physics,support:null,contacts:seated ? null : new Set(),restTime:0,previousFoot});
     return mesh;
   }
   function supportKeys() {
@@ -288,20 +306,23 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     });
   }
   restoreStones(saved);
+  if (previewOnly) {
+    scene.physicsEnabled=false;
+    return;
+  }
   const feedback = document.getElementById('editor-feedback');
   let lastSaved = '';
   function snapshot(withMotion=false) {
     const keys = supportKeys();
     const pieces = Array.from(stones, ([mesh,s]) => ({
-      p:mesh.position.asArray(),q:mesh.rotationQuaternion.asArray(),r:s.r,t:s.t,support:keys.get(s.support),
+      p:mesh.position.asArray(),q:mesh.rotationQuaternion.asArray(),r:s.r,seed:s.seed,support:keys.get(s.support),
       ...(withMotion && !s.support ? {velocity:s.physics.body.getLinearVelocity().asArray(),spin:s.physics.body.getAngularVelocity().asArray()} : {}),
     }));
     return {pool,drainage:preset ? undefined : true,name:layout.name,route,looseSoil:loose.serialize(),lamp:lampPosition,books:bookPosition,rocks:[...rocks.placed.values()],erasedMoss:originalMoss?.serialize(),animals:[...animals.placed.values()],edits:authored?.serialize(),vessel:vessel.type,sealed:vessel.sealed,mounds,patches,plants:[...plants.planted.values()],stones:pieces};
   }
   let deleted = false;
   library.setEditor({
-    kind:slope ? 'pebble-slope' : 'fern-path',
-    snapshot:preset || slope ? snapshot : undefined,
+    kind, snapshot:kind ? snapshot : undefined,
     onDelete(key) {
       if (key !== storageKey) return;
       deleted = true; // Suppress autosave, including the final pagehide save.
@@ -497,13 +518,13 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       createStone({
         p:[x,height,z],
         q:Quaternion.FromEulerAngles(Math.random()*.4,angle,Math.random()*.4).asArray(),
-        r:[size,minor*(.56+Math.random()*.25),minor], t:Math.floor(Math.random()*tones.length),
+        r:[size,minor*(.56+Math.random()*.25),minor], seed:Math.floor(Math.random()*2**32),
         velocity:[.1*Math.cos(angle),-.28,.1*Math.sin(angle)],spin:[Math.sin(angle)*2,1,Math.cos(angle)*2],
       });
     }
     commit(before);
   }
-  let tool = preset ? 'move' : slope ? 'pebbles' : 'soil';
+  let tool = slope ? 'pebbles' : kind ? 'move' : 'soil';
   let selected = null;
   const move = document.querySelector('[data-editor-tool=move]');
   move.hidden = false;
