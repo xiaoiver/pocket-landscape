@@ -4,11 +4,14 @@ import {bankSurface,placePool} from './shallow-pool.js';
 
 export const defaultPreset='fern-path';
 
+// The carpet rooted here forms the broken bank left of the shoreline outcrop.
+const stoneGardenBank=[.63,-.12];
+
 // The original garden uses its authored GLB. Layout presets use the same
 // coordinates and rock-local attachments as an editor snapshot.
 export const scenePresets={
   [defaultPreset]:{name:['蕨间小径','Fern Path']},
-  'staghorn-garden':{name:['鹿角蕨石庭','Staghorn Rock Garden'],createLayout:staghornGarden},
+  'staghorn-garden':{name:['鹿角蕨石庭','Staghorn Rock Garden'],createLayout:staghornGarden,bankMoss:stoneGardenBank},
   'pebble-slope':{name:['卵石坡','Pebble Slope'],createLayout:pebbleSlope},
 };
 
@@ -28,7 +31,7 @@ function staghornGarden() {
   const bank=[
     [-.92,-.30],[-.76,-.48],[-.55,-.64],[-.30,-.68],[-.05,-.69],[.16,-.68],[.40,-.66],[.59,-.49],
     [-.97,-.07],[-.81,.12],[-.63,.24],[-.42,.18],[-.20,.05],[.05,-.12],[.29,-.30],[.47,-.32],
-    [-.82,.45],[-.62,.54],[-.43,.51],[-.24,.39],[-.05,.29],[.63,-.12],[.83,-.04],
+    [-.82,.45],[-.62,.54],[-.43,.51],[-.24,.39],[-.05,.29],stoneGardenBank,[.83,-.04],
     [.68,.63],[.45,.76],[.23,.77],
   ];
   const ground=(x,z)=>soilLevel(mounds,x,z)+blankDrainageLift;

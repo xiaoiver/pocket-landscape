@@ -48,6 +48,20 @@ try {
   assert.ok(blade.material.subSurface.translucencyIntensityTexture);
   assert.equal(scan.material.subSurface.translucencyIntensityTexture,null);
   assert.equal(imported.material.subSurface.translucencyIntensityTexture,null);
+  // Grading the mounted scan must leave its original pigment atlas intact.
+  const mounted=specimen(imported.name);
+  const pigmentUV=Array.from(mounted.getVerticesData(VertexBuffer.UVKind));
+  prepareFoliage(scene,[mounted],{gradedFronds:true});
+  const finish='Staghorn · paper shield and felted fronds';
+  assert.ok(mounted.material.pluginManager.getPlugin(finish));
+  for (const other of [imported,staghorn,fernB]) assert.ok(!other.material.pluginManager.getPlugin(finish));
+  const tissue=mounted.material.subSurface;
+  assert.equal(tissue.translucencyIntensityTexture.coordinatesIndex,1);
+  assert.deepEqual(Array.from(mounted.getVerticesData(VertexBuffer.UVKind)),pigmentUV);
+  const response=mounted.getVerticesData(VertexBuffer.UV2Kind).filter((_,i)=>i%2===0);
+  assert.equal(response.length,mounted.getTotalVertices());
+  assert.ok(Math.min(...response)<.3 && Math.max(...response)>.7);
+
   assert.deepEqual(Array.from(scan.getVerticesData(VertexBuffer.NormalKind)),scanNormals);
   assert.equal(earth.material.subSurface.isTranslucencyEnabled,false);
   assert.equal(earth.material.backFaceCulling,true);

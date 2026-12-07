@@ -1,3 +1,4 @@
+import {staghornMountFrame} from './staghorn-mount.js';
 import {prepareHandmadeSurface,prepareRockEngraving} from './handmade-surface.js';
 import {bindCelKey,prepareCelLeaf} from './cel-leaves.js';
 import {preparePapercut} from './papercut.js';
@@ -90,6 +91,58 @@ class FernCoverage extends MaterialPluginBase {
   }
 }
 
+// Both tissues share one scanned atlas. Use its linear pigment before lighting
+// so an ochre shield keeps the same finish in sunlight, shade and lamplight.
+class StaghornFinish extends MaterialPluginBase {
+  constructor(material) {
+    super(material,'Staghorn · paper shield and felted fronds',212);
+    this._enable(true);
+  }
+  getCustomCode(stage) {
+    if (stage!=='fragment') return null;
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS:`
+        float greenFrond(vec3 pigment) {
+          float green=(pigment.g-pigment.r)/max(.014,pigment.g+pigment.r);
+          return smoothstep(-.16,.04,green);
+        }
+        // Compress concentrated HDR glints without clipping individual channels.
+        vec3 broadLeafLobe(vec3 light,float shoulder) {
+          float peak=max(light.r,max(light.g,light.b));
+          return light*(shoulder/(shoulder+peak));
+        }`,
+      CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS:`
+        float frond=greenFrond(surfaceAlbedo);
+        float scanRoughness=metallicRoughness.g;
+        metallicRoughness.g=mix(.90+.09*scanRoughness,.61+.32*scanRoughness,frond);`,
+      CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION:`
+        #ifndef UNLIT
+        float living=greenFrond(surfaceAlbedo);
+        float grazing=1.-clamp(abs(dot(geometricNormalW,viewDirectionW)),0.,1.);
+        float nap=living*smoothstep(.24,.92,grazing);
+        float gloss=mix(.023,.10,living);
+        #ifdef SPECULARTERM
+          finalSpecularScaled=broadLeafLobe(finalSpecularScaled,gloss);
+        #endif
+        #ifdef REFLECTION
+          finalRadianceScaled=broadLeafLobe(finalRadianceScaled,gloss);
+        #endif
+        #ifdef SHEEN
+          finalSheenScaled=nap*broadLeafLobe(finalSheenScaled,.07);
+          #if defined(REFLECTION) && defined(ENVIRONMENTBRDF)
+            sheenOut.finalSheenRadianceScaled=nap*broadLeafLobe(sheenOut.finalSheenRadianceScaled,.065);
+          #endif
+        #endif
+        #ifdef SS_TRANSLUCENCY
+          // Short hairs forward-scatter light reaching the back of a green
+          // blade. Reuse the shadowed, pigment-filtered transmission term.
+          finalDiffuse+=nap*.62*vLightingIntensity.x*diffuseTransmissionBase;
+        #endif
+        #endif`,
+    };
+  }
+}
+
 // The authored leaves run from edge to edge along U, with their midrib at 0.5.
 // Scans use separate atlas islands, so this mask belongs only to procedural leaves.
 function bladeMask(scene) {
@@ -104,6 +157,30 @@ function bladeMask(scene) {
   mask.name = 'Leaf blade · diffuse transmission mask';
   mask.gammaSpace = false;
   mask.wrapU = mask.wrapV = Texture.CLAMP_ADDRESSMODE;
+  return mask;
+}
+
+// The scan has one atlas for its basal shield and forked fronds. Preserve
+// those pigment UVs and use distance from the rock attachment as a thickness
+// proxy; the PBR light loop supplies the actual backlighting and shadows.
+function staghornBladeMask(scene,mesh) {
+  const shield=staghornMountFrame(true,Vector3.Zero(),1).contact;
+  const positions=mesh.getVerticesData(VertexBuffer.PositionKind);
+  const uv=new Float32Array(mesh.getTotalVertices()*2);
+  for (let i=0;i<uv.length/2;i++) {
+    const offset=i*3;
+    const distance=Math.hypot(positions[offset]-shield.x,positions[offset+1]-shield.y,positions[offset+2]-shield.z);
+    const t=Math.min(1,Math.max(0,(distance-.23)/.64));
+    // Sample between the two texel centers, including after instancing.
+    uv[i*2]=.25+.5*t*t*(3-2*t);
+    uv[i*2+1]=.5;
+  }
+  mesh.setVerticesData(VertexBuffer.UV2Kind,uv);
+  const mask=RawTexture.CreateRGBATexture(Uint8Array.of(50,50,50,50,255,255,255,255),2,1,scene,false,false,Texture.BILINEAR_SAMPLINGMODE);
+  mask.name='Staghorn · shield to frond transmission';
+  mask.gammaSpace=false;
+  mask.coordinatesIndex=1;
+  mask.wrapU=mask.wrapV=Texture.CLAMP_ADDRESSMODE;
   return mask;
 }
 
@@ -152,7 +229,7 @@ function softenFern(mesh) {
   mesh.setVerticesData(VertexBuffer.ColorKind,colors);
 }
 
-export function prepareFoliage(scene, meshes) {
+export function prepareFoliage(scene, meshes, {gradedFronds=false}={}) {
   const seen = new Set();
   let mask;
   for (const mesh of meshes) {
@@ -201,7 +278,10 @@ export function prepareFoliage(scene, meshes) {
     tissue.translucencyIntensity = fern ? .29 : .19;
     tissue.translucencyColor = fittonia ? new Color3(1,.85,.78) : new Color3(.82,1,.62);
     tissue.maximumThickness = .10;
-    if (canopy || (fittonia && !scan)) {
+    if (atlasFern && gradedFronds) {
+      tissue.translucencyIntensityTexture=staghornBladeMask(scene,mesh);
+      tissue.translucencyIntensity=.51;
+    } else if (canopy || (fittonia && !scan)) {
       mask ??= bladeMask(scene);
       tissue.translucencyIntensityTexture = mask;
     }
@@ -222,7 +302,8 @@ export function prepareFoliage(scene, meshes) {
       if (atlasFern) {
         m.specularIntensity = .48;
         m.enableSpecularAntiAliasing = true;
-        velvet(m,.08);
+        velvet(m,gradedFronds ? .24 : .08);
+        if (gradedFronds) new StaghornFinish(m);
       }
     }
   }
