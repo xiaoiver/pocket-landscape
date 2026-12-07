@@ -20,6 +20,8 @@ import {samplePresetGround} from './preset-ground.js';
 import {createSoilInclusions} from './soil-inclusions.js';
 import {createProceduralPebble,gravelPathName,pebbleSeed} from './procedural-pebble.js';
 import {preparePebbleMaterial} from './pebble-material.js';
+import {seatStaghornStones} from './staghorn-soil-relief.js';
+import {StaghornLoam} from './staghorn-loam.js';
 import {createDrainageGravel} from './drainage.js';
 import {blankDrainageLift, createEditorSoil, createSoilCollider} from './editor-soil.js';
 import {createLooseSoil} from './loose-soil.js';
@@ -53,7 +55,7 @@ function readLayout(storageKey,kind) {
           s.p[1]>0 && s.p[1]<(saved.drainage ? 2+blankDrainageLift : 2) && tuple(s.q,4) && tuple(s.r,3) && s.r.every(n=>n>=.004 && n<=.1) &&
           (Number.isSafeInteger(s.seed) || (Number.isInteger(s.t) && s.t>=0 && s.t<legacyPebbleTones)));
       return {
-        pool:readPool(saved.pool),drainage:saved.drainage, name:saved.name, route:readRoute(saved.route), looseSoil:saved.looseSoil, lamp:saved.lamp, books:saved.books, rocks:saved.rocks, edits:saved.edits, animals:saved.animals, erasedMoss:saved.erasedMoss,
+        pool:readPool(saved.pool),drainage:saved.drainage,soilRelief:saved.soilRelief===true, name:saved.name, route:readRoute(saved.route), looseSoil:saved.looseSoil, lamp:saved.lamp, books:saved.books, rocks:saved.rocks, edits:saved.edits, animals:saved.animals, erasedMoss:saved.erasedMoss,
         vessel:Object.hasOwn(vesselWalls,saved.vessel) ? saved.vessel : 'open', sealed:saved.sealed === true,
         plants:readPlants(saved.plants), mounds:readMounds(saved.mounds,maxMounds), patches:readMossPatches(saved.patches,maxPatches),
         stones:kind==='staghorn-garden' ? upgradeShoreStones(stones) : stones,
@@ -86,6 +88,8 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     lamp.positionAt(lampPosition);
   }
   if (kind && !layout.name) layout.name=wording(...scenePresets[kind].name);
+  const sculpted=kind==='staghorn-garden';
+  if (sculpted) seatStaghornStones(layout);
   const {mounds, patches, stones:saved} = layout;
   let route=preset && layout.route;
   let curve=route && measureRoute(route);
@@ -104,7 +108,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   const loose=createLooseSoil();
   loose.restore(layout.looseSoil);
   let pool=layout.pool ?? null;
-  const soil = createEditorSoil(scene,mounds,preset && ((x,z) => groundHeight(x,z)),preset?.grounds[0],inclusions,loose,()=>pool);
+  const soil = createEditorSoil(scene,mounds,preset && ((x,z) => groundHeight(x,z)),preset?.grounds[0],inclusions,loose,()=>pool,sculpted);
   const deskSoil=createDeskSoil(scene,glass,shadows,soil.mesh.material,loose.spilled);
   if (inclusions) {
     glass.addContents?.([inclusions.mesh]);
@@ -138,9 +142,11 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   shadows.addShadowCaster(soil.mesh);
   const vessel = createEditorVessel(scene,glass,shadows,layout.vessel,layout.sealed,lamp,books);
   const water=createShallowPool(scene,glass,desk,heightAt);
+  const bankSoil=sculpted ? new StaghornLoam(soil.mesh.material) : null;
   function refreshWater() {
     const limit=pool && Math.min(1.31,glassInnerRadiusAt(pool.level,vesselWalls[vessel.type])-.012);
-    water.rebuild(pool,limit);
+    water.rebuild(pool,limit,bankSoil?.moisture);
+    bankSoil?.setPool(pool);
   }
   refreshWater();
   const meshNames=[...rockModelNames,...basePlantNames];
@@ -318,7 +324,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       p:mesh.position.asArray(),q:mesh.rotationQuaternion.asArray(),r:s.r,seed:s.seed,support:keys.get(s.support),
       ...(withMotion && !s.support ? {velocity:s.physics.body.getLinearVelocity().asArray(),spin:s.physics.body.getAngularVelocity().asArray()} : {}),
     }));
-    return {pool,drainage:preset ? undefined : true,name:layout.name,route,looseSoil:loose.serialize(),lamp:lampPosition,books:bookPosition,rocks:[...rocks.placed.values()],erasedMoss:originalMoss?.serialize(),animals:[...animals.placed.values()],edits:authored?.serialize(),vessel:vessel.type,sealed:vessel.sealed,mounds,patches,plants:[...plants.planted.values()],stones:pieces};
+    return {pool,soilRelief:sculpted || undefined,drainage:preset ? undefined : true,name:layout.name,route,looseSoil:loose.serialize(),lamp:lampPosition,books:bookPosition,rocks:[...rocks.placed.values()],erasedMoss:originalMoss?.serialize(),animals:[...animals.placed.values()],edits:authored?.serialize(),vessel:vessel.type,sealed:vessel.sealed,mounds,patches,plants:[...plants.planted.values()],stones:pieces};
   }
   let deleted = false;
   library.setEditor({

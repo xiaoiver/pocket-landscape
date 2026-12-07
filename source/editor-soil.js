@@ -1,5 +1,6 @@
 import {Color3, Mesh, PBRMaterial, PhysicsAggregate, PhysicsShapeType, Texture, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 
+import {staghornSoilRelief,staghornFaceInset} from './staghorn-soil-relief.js';
 import {bankSurface} from './shallow-pool.js';
 import {prepareHandmadeSurface} from './handmade-surface.js';
 
@@ -49,7 +50,7 @@ function bankRim(earth) {
   return columns.size > 2 ? [...columns.values()].sort((a,b)=>b.u-a.u) : null;
 }
 
-export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose, poolAt=()=>null) {
+export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose, poolAt=()=>null,sculpted=false) {
   const mesh = new Mesh('Editor soil', scene);
   const rimColumns = earth && bankRim(earth);
   if (earth) {
@@ -61,7 +62,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     soil.albedoTexture = texture('substrate-humus');
     soil.bumpTexture = texture('substrate-humus-normal');
     soil.bumpTexture.level = .55;
-    soil.albedoColor = new Color3(.62,.52,.42);
+    soil.albedoColor = sculpted ? new Color3(.88,.86,.80) : new Color3(.62,.52,.42);
     soil.roughness = .95;
     soil.metallic = 0;
     soil.backFaceCulling = false;
@@ -73,7 +74,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
   function baseSurface(x,z) {
     const level = soilLevel(mounds,x,z);
     const bed=restHeight ? Math.min(1.28,restHeight(x,z) + level-.13-.09) : level+blankDrainageLift;
-    return bankSurface(poolAt(),x,z,bed);
+    return bankSurface(poolAt(),x,z,bed)+(sculpted ? staghornSoilRelief(x,z) : 0);
   }
   function baseHeight(x,z) {
     const y=baseSurface(x,z);
@@ -95,7 +96,8 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     collider = null;
     mesh.setEnabled(!restHeight || mounds.length>0 || loose.marks.length>0 || Boolean(poolAt()));
     if (!mesh.isEnabled()) { inclusions?.mesh.setEnabled(false); return; }
-    const segments = rimColumns ? rimColumns.length-1 : 128, rings = 36, tilesPerUnit = 1.4;
+    const segments=rimColumns ? rimColumns.length-1 : sculpted ? 192 : 128;
+    const rings=sculpted ? 64 : 36, tilesPerUnit=1.4;
     const positions = [], indices = [], uvs = [], normals = [];
     const inBrush = [];
     function topVertex(x,z) {
@@ -129,12 +131,11 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
       }
     }
 
-    // Unwrap the exposed section by arc length and height. Separate rim
-    // vertices keep the top normal from rounding the whole vertical face.
+    // Unwrap the exposed section by arc length and height on a separate UV island.
     const rim = 1+(rings-1)*segments;
     const wall = positions.length/3;
     const repeats = Math.round(2*Math.PI*radius*tilesPerUnit);
-    const rows = restHeight ? 2 : 3;
+    const rows = restHeight ? 2 : sculpted ? 7 : 3;
     for (let i=0; i<=segments; i++) {
       const source = 3*(rim+i%segments);
       const x = positions[source], top = positions[source+1], z = positions[source+2];
@@ -149,10 +150,17 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
         // Let the wall recede behind the two ranks of gravel. Keep the join
         // fixed when the player heaps soil up against the glass.
         const angle = 2*Math.PI*i/segments;
-        const join = .235+.018*Math.sin(5*angle)+.011*Math.cos(3*angle);
-        positions.push(x,top,z,x,join,z,x*.86,.066,z*.86);
+        const gravelTop = .235+.018*Math.sin(5*angle)+.011*Math.cos(3*angle);
+        const join = sculpted ? Math.min(gravelTop,top-.005) : gravelTop;
         const u = repeats*i/segments;
-        uvs.push(u,top*tilesPerUnit,u,join*tilesPerUnit,u,.066*tilesPerUnit);
+        for (let j=0;j<rows-1;j++) {
+          const t=j/(rows-2),y=top+(join-top)*t;
+          const r=sculpted ? 1-staghornFaceInset(x,y,z,t)/radius : 1;
+          positions.push(x*r,y,z*r);
+          uvs.push(u,y*tilesPerUnit);
+        }
+        positions.push(x*.86,.066,z*.86);
+        uvs.push(u,.066*tilesPerUnit);
       }
       if (i<segments && (inBrush[rim+i] || inBrush[rim+(i+1)%segments])) {
         for (let j=0;j<rows-1;j++) {
@@ -162,15 +170,27 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
       }
     }
     VertexData.ComputeNormals(positions,indices,normals,{useRightHandedSystem:true});
-    // The duplicated texture seam shares the same radial normal on both sides.
-    for (let i=0; i<=segments; i++) {
-      const angle = 2*Math.PI*i/segments;
-      for (let j=0;j<rows;j++) {
-        const k = 3*(wall+rows*i+j);
-        const normal = rimColumns?.[i].normal;
-        normals[k]=normal?.x ?? Math.cos(angle);
-        normals[k+1]=normal?.y ?? 0;
-        normals[k+2]=normal?.z ?? Math.sin(angle);
+    if (sculpted) {
+      // Keep the light continuous where the cylindrical UVs split, and round
+      // the exposed shoulder into the cut face without smoothing away its clods.
+      function weldNormals(a,b) {
+        const n=Vector3.FromArray(normals,3*a).addInPlace(Vector3.FromArray(normals,3*b)).normalize();
+        n.toArray(normals,3*a);
+        n.toArray(normals,3*b);
+      }
+      const seam=wall+rows*segments;
+      for (let j=0;j<rows;j++) weldNormals(wall+j,seam+j);
+      for (let i=0;i<segments;i++) weldNormals(rim+i,wall+rows*i);
+      Vector3.FromArray(normals,3*wall).toArray(normals,3*seam);
+    } else {
+      for (let i=0; i<=segments; i++) {
+        const angle=2*Math.PI*i/segments, normal=rimColumns?.[i].normal;
+        for (let j=0;j<rows;j++) {
+          const k=3*(wall+rows*i+j);
+          normals[k]=normal?.x ?? Math.cos(angle);
+          normals[k+1]=normal?.y ?? 0;
+          normals[k+2]=normal?.z ?? Math.sin(angle);
+        }
       }
     }
     const data = new VertexData();

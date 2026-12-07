@@ -47,6 +47,7 @@ async function buildViewer() {
     embeddedData('window-view', fs.readFileSync(path.join(__dirname, 'assets/window-morning.jpg'))),
     embeddedData('window-detail', fs.readFileSync(path.join(__dirname, 'assets/window-refraction.jpg'))),
     embeddedData('drop-atlas', fs.readFileSync(path.join(__dirname, 'assets/window-drop-atlas.png'))),
+    (online ? webChunk : embeddedData)('loam-fill',fs.readFileSync(path.join(__dirname,'assets/substrate/loam-fill.jpg')),'jpg'),
     ...packModels(models,online ? webChunk : embeddedData), ...substrate, '<script>' + script + '</script>'].join('\n');
   const template = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
   fs.writeFileSync(path.join(output, 'index.html'), template.replace('<!--LOADING-FOX-->', 'data:image/png;base64,' + figurine('fox','png').toString('base64')).replace('<!--ANIMALS-->', () => animals).replace('<!--APP-->', () => content));

@@ -82,3 +82,10 @@ normal = np.stack((-dx, dy, np.ones_like(dx)), axis=-1)
 normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
 Image.fromarray(np.uint8(np.clip(color, 0, 255))).save(out/'humus.jpg', quality=92)
 Image.fromarray(np.uint8((normal*.5+.5)*255)).save(out/'humus-normal.jpg', quality=93)
+
+# Relative height beneath a patchy fine-earth layer. Use the same height field
+# as the normals so bark ridges and the tallest clods can break through.
+fill_line = 1.82 + 2.80*broad - .68*medium
+burial = np.clip(.5 + (fill_line-height)*.91, 0, 1)
+Image.fromarray(np.uint8(255*burial)).resize((384, 384), Image.Resampling.BOX).save(
+    out/'loam-fill.jpg', quality=82)

@@ -77,9 +77,10 @@ export function poolEntry(pool,heightAt,limit,from,to) {
 
 // Clip each grid triangle at zero water depth. Dry islands and disconnected
 // shallows are possible. Interpolated crossings keep the shoreline smooth.
-export function poolGeometry(pool,heightAt,limit) {
+export const poolGridSize=43, poolGridExtent=.5;
+export function poolGeometry(pool,heightAt,limit,moisture) {
   const positions=[],indices=[],uvs=[];
-  const segments=42,extent=.5,step=2*extent/segments,band=.085;
+  const segments=poolGridSize-1,extent=poolGridExtent,step=2*extent/segments,band=.085;
   const x0=pool.x-extent,z0=pool.z-extent;
   const shoreSq=new Float32Array((segments+1)**2).fill(band*band);
   const vertices=[];
@@ -122,13 +123,19 @@ export function poolGeometry(pool,heightAt,limit) {
     for (let i=0;i<=segments;i++) {
       const x=pool.x+extent*(2*i/segments-1);
       const d=poolDepth(pool,heightAt,limit,x,z);
-      row.push({x,z,d,index:j*(segments+1)+i});
+      const index=j*poolGridSize+i;
+      if (moisture) moisture[index]=d>0 ? 255 : 0;
+      row.push({x,z,d,index});
       if (i && last) {
         triangle(last[i-1],row[i-1],last[i]);
         triangle(last[i],row[i-1],row[i]);
       }
     }
     last=row;
+  }
+  // The same clipped contour wets the exposed bank around islands and inlets.
+  if (moisture) for (let i=0;i<moisture.length;i++) {
+    if (!moisture[i]) moisture[i]=Math.round(255*Math.max(0,1-Math.sqrt(shoreSq[i])/band));
   }
   for (const p of vertices) {
     indices.push(positions.length/3);
@@ -313,9 +320,9 @@ export function createShallowPool(scene,glass,desk,heightAt) {
   });
   mesh.material=mat;
   glass.addContents?.([mesh]);
-  function rebuild(nextPool,nextLimit) {
+  function rebuild(nextPool,nextLimit,moisture) {
     pool=nextPool; limit=nextLimit; count=0;
-    const data=pool && poolGeometry(pool,heightAt,limit);
+    const data=pool && poolGeometry(pool,heightAt,limit,moisture);
     mesh.setEnabled(Boolean(data?.indices.length));
     if (data?.indices.length) Object.assign(new VertexData(),data).applyToMesh(mesh);
   }

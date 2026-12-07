@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {bankSurface,nearPool,placePool,poolEntry,poolGeometry,readPool} from '../source/shallow-pool.js';
+import {bankSurface,nearPool,placePool,poolEntry,poolGeometry,poolGridSize,readPool} from '../source/shallow-pool.js';
 import {soilLevel} from '../source/editor-soil.js';
 import {createLooseSoil} from '../source/loose-soil.js';
 
@@ -28,6 +28,16 @@ const roll=poolEntry(pool,island,1.31,pose(.06,-.004),pose(.24,-.008));
 assert.ok(roll.x>.06 && roll.x<.24 && island(roll.x,0)<pool.level);
 assert.equal(poolEntry(pool,floor,.1,pose(.12,.04),pose(.12,-.02)),null);
 const filled=poolGeometry(pool,island,1.31);
+// The soil samples the same clipped edge as the water, including dry islands.
+// Reusing the grid after filling the basin must erase the previous wet mark.
+const moisture=new Uint8Array(poolGridSize**2);
+assert.deepEqual(poolGeometry(pool,island,1.31,moisture),filled);
+const mid=(moisture.length-1)/2;
+assert.equal(moisture[mid],0);
+assert.equal(moisture[mid+10],255);
+assert.ok(moisture.some(m=>m>0 && m<255));
+poolGeometry(pool,()=>pool.level+.1,1.31,moisture);
+assert.ok(moisture.every(m=>m===0));
 function area({positions:p}) {
   let a=0;
   for (let i=0;i<p.length;i+=9) {
