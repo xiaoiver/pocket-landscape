@@ -1,3 +1,4 @@
+import {createStaghornContact} from './staghorn-contact.js';
 import {Matrix, Mesh, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 import {prepareFoliage} from './foliage.js';
 import {enableLeafPicking} from './leaf-picking.js';
@@ -54,7 +55,7 @@ function fittoniaStems(source, kind) {
   return stems;
 }
 
-export function createEditorPlants(scene, {foliage,staghorn,rocks}, glass, shadows, heightAt, vessel, saved, useCopies=false) {
+export function createEditorPlants(scene, {foliage,staghorn,rocks,gradedFronds,contactMossMaterial}, glass, shadows, heightAt, vessel, saved, useCopies=false) {
   const templates = new Map(), planted = new Map(), atlases = new Map();
   const byName = new Map(foliage.map(mesh => [mesh.name,mesh]));
   if (!useCopies) {
@@ -65,7 +66,7 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks}, glass, shado
     let mesh;
     if (kind==='staghorn') {
       mesh=staghorn ?? createStaghornFern(scene);
-      prepareFoliage(scene,[mesh]);
+      prepareFoliage(scene,[mesh],{gradedFronds});
     } else if (variety.parts) {
       const parts = variety.parts.map(name => byName.get(name));
       let stems;
@@ -108,12 +109,32 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks}, glass, shado
     templates.set(kind,{mesh,scale,radius,height:variety.height,mountFrame});
   }
 
+  const contacts=new Map();
+  function clearContact(mesh) {
+    const detail=contacts.get(mesh);
+    if (!detail) return;
+    glass.removeContents?.(detail.meshes);
+    detail.dispose();
+    contacts.delete(mesh);
+  }
+  function updateContact(mesh,rock,point,mount) {
+    if (!contactMossMaterial || !staghorn) return;
+    const previous=contacts.get(mesh),scale=mesh.scaling.x;
+    if (previous?.rock===rock && previous.mount===mount && previous.scale===scale) return;
+    clearContact(mesh);
+    const detail=createStaghornContact(mesh,rock,point,mount.normal,contactMossMaterial);
+    if (detail) {
+      glass.addContents?.(detail.meshes);
+      contacts.set(mesh,{...detail,rock,mount,scale});
+    }
+  }
   function settle(mesh, plant) {
     const {radius,height,mountFrame} = templates.get(plant.kind);
     if (plant.mount) {
       const rock=rocks.surfaceFor(plant.mount.rock);
       if (rock?.isEnabled(false)) {
         const point=settleRockFern(mesh,plant,rock,mountFrame,vessel.type);
+        updateContact(mesh,rock,point,plant.mount);
         // Keep a soil position too: erasing the support leaves the fern here.
         const factor=1.32/Math.max(1.32,Math.hypot(point.x,point.z));
         plant.x=point.x*factor;
@@ -122,6 +143,7 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks}, glass, shado
       }
       delete plant.mount;
     }
+    clearContact(mesh);
     mesh.rotationQuaternion=null;
     mesh.rotation.set(0,plant.yaw,0);
     const wall = vesselWalls[vessel.type];
@@ -148,11 +170,12 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks}, glass, shado
     mesh.receiveShadows = true;
     mesh.setEnabled(true);
     glass.addContents?.([mesh]);
-    shadows.addShadowCaster(mesh);
+    shadows.addShadowCaster(mesh,false);
     enableLeafPicking(mesh,atlases);
     planted.set(mesh,plant);
   }
   function remove(mesh) {
+    clearContact(mesh);
     planted.delete(mesh);
     glass.removeContents?.([mesh]);
     shadows.removeShadowCaster(mesh);

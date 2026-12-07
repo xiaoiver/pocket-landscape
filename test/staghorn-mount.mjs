@@ -1,3 +1,4 @@
+import {createStaghornContact} from '../source/staghorn-contact.js';
 import assert from 'node:assert/strict';
 import {MeshBuilder,NullEngine,Quaternion,Scene,Vector3} from '@babylonjs/core';
 import {readPlants} from '../source/editor-plants.js';
@@ -49,4 +50,25 @@ const first=fern.rotationQuaternion.clone();
 rock.rotation.y+=.8;
 verify('open');
 assert.ok(Math.abs(Quaternion.Dot(first,fern.rotationQuaternion))<.99);
+// A shield meeting a flat rock has a footprint. Lifting it away must leave
+// neither a shadow nor a moss patch on the same rock.
+const host=MeshBuilder.CreateBox('contact fixture',{size:.8},scene);
+const shield=MeshBuilder.CreateSphere('shield',{diameterX:.3,diameterY:.24,diameterZ:.08},scene);
+const anchor=new Vector3(0,0,.4);
+shield.position.set(0,0,.432);
+host.sideOrientation=1;
+const detail=createStaghornContact(shield,host,anchor,[0,0,1],scene.defaultMaterial);
+assert.equal(detail.meshes.length,2);
+const [shadow,shoots]=detail.meshes;
+assert.equal(shadow.sideOrientation,host.sideOrientation);
+assert.equal(shadow.parent,shield);
+assert.equal(shoots.parent,shadow);
+assert.ok(detail.meshes.every(mesh=>!mesh.isPickable));
+const mat=shadow.material,mask=mat.diffuseTexture;
+assert.ok(shoots.getTotalIndices()>0);
+detail.dispose();
+assert.ok(shadow.isDisposed() && shoots.isDisposed());
+assert.ok(!scene.materials.includes(mat) && !scene.textures.includes(mask));
+shield.position.z=.64;
+assert.equal(createStaghornContact(shield,host,anchor,[0,0,1],scene.defaultMaterial),undefined);
 scene.getEngine().dispose();

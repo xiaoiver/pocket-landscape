@@ -26,6 +26,16 @@ function capsuleShape() {
   return Object.assign(new VertexData(),{positions,colors,indices});
 }
 
+export function creepingFrondShape() {
+  const twig=branchletShape();
+  twig.colors=[];
+  for (let i=1;i<twig.uvs.length;i+=2) {
+    const tip=twig.uvs[i];
+    twig.colors.push(.033+.22*tip,.083+.28*tip,.020+.068*tip,1);
+  }
+  return twig;
+}
+
 export function createMossDetails(scene,material) {
   const at=new Vector3(), scale=new Vector3(), spin=new Quaternion(), matrix=new Matrix();
   function batch(name,data) {
@@ -36,8 +46,8 @@ export function createMossDetails(scene,material) {
     mesh.material=material;mesh.receiveShadows=true;mesh.isPickable=false;
     const matrices=[], colors=[];
     return {mesh,
-      add(x,y,z,size,yaw,pitch,warmth) {
-        at.set(x,y,z);scale.setAll(size);
+      add(x,y,z,size,yaw,pitch,warmth,width=size) {
+        at.set(x,y,z);scale.set(width,size,size);
         Quaternion.RotationYawPitchRollToRef(yaw,pitch,0,spin);
         Matrix.ComposeToRef(scale,spin,at,matrix);
         matrices.push(...matrix.m);
@@ -55,11 +65,5 @@ export function createMossDetails(scene,material) {
       }
     };
   }
-  const twig=branchletShape();
-  twig.colors=[];
-  for (let i=1;i<twig.uvs.length;i+=2) {
-    const tip=twig.uvs[i];
-    twig.colors.push(.033+.22*tip,.083+.28*tip,.020+.068*tip,1);
-  }
-  return {runners:batch('Moss · creeping fronds',twig),capsules:batch('Moss · ochre capsules',capsuleShape())};
+  return {runners:batch('Moss · creeping fronds',creepingFrondShape()),capsules:batch('Moss · ochre capsules',capsuleShape())};
 }

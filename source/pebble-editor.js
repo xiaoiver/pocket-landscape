@@ -21,7 +21,7 @@ import {createSoilInclusions} from './soil-inclusions.js';
 import {createProceduralPebble,gravelPathName,pebbleSeed} from './procedural-pebble.js';
 import {preparePebbleMaterial} from './pebble-material.js';
 import {seatStaghornStones} from './staghorn-soil-relief.js';
-import {StaghornLoam} from './staghorn-loam.js';
+import {ShorePebbles,StaghornLoam} from './staghorn-loam.js';
 import {createDrainageGravel} from './drainage.js';
 import {blankDrainageLift, createEditorSoil, createSoilCollider} from './editor-soil.js';
 import {createLooseSoil} from './loose-soil.js';
@@ -137,13 +137,13 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     }
   }
 
-  const moss = createEditorMoss(scene,patches,heightAt,originalMoss && {...originalMoss,edited:()=>Boolean(route)});
+  const moss = createEditorMoss(scene,patches,heightAt,originalMoss && {...originalMoss,edited:()=>Boolean(route)},scenePresets[kind]?.bankMoss);
   glass.addContents?.([soil.mesh,...moss.meshes]);
   for (const mesh of moss.meshes) shadows.addShadowCaster(mesh);
   shadows.addShadowCaster(soil.mesh);
   const vessel = createEditorVessel(scene,glass,shadows,layout.vessel,layout.sealed,lamp,books);
   const water=createShallowPool(scene,glass,desk,heightAt);
-  const bankSoil=sculpted ? new StaghornLoam(soil.mesh.material) : null;
+  const bankSoil=sculpted ? new StaghornLoam(soil.mesh.material,heightAt) : null;
   function refreshWater() {
     const limit=pool && Math.min(1.31,glassInnerRadiusAt(pool.level,vesselWalls[vessel.type])-.012);
     water.rebuild(pool,limit,bankSoil?.moisture);
@@ -163,11 +163,14 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   const pebbleMaterial=preset?.pathMesh.material ?? gravelSource?.material;
   if (gravelSource) {
     preparePebbleMaterial(pebbleMaterial);
+    if (bankSoil) new ShorePebbles(pebbleMaterial,bankSoil);
     gravelSource.dispose(); // Only the path's existing mineral maps are needed here.
   }
   const foliage = [...specimens,...base.filter(mesh => basePlantNames.includes(mesh.name))];
   const rocks = createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,sources:base,saved:layout.rocks});
-  const plants = createEditorPlants(scene,{foliage,staghorn,rocks},glass,shadows,heightAt,vessel,layout.plants,Boolean(preset));
+  const plants = createEditorPlants(scene,{
+    foliage,staghorn,rocks,gradedFronds:sculpted,contactMossMaterial:sculpted ? moss.shootMaterial : undefined,
+  },glass,shadows,heightAt,vessel,layout.plants,Boolean(preset));
   const authored = preset && editFernPath(preset,heightAt,restHeight,layout.edits,vessel,curve);
   const authoredRocks=rocks.authored;
   const rockMoss=createRockMoss(scene,desk.windowRay);
@@ -217,7 +220,12 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     }
     return physics;
   }
+  function restOn(mesh,stone,support) {
+    stone.support=support;
+    if (support===soil.mesh.physicsBody) bankSoil?.contacts.add(mesh,stone.r);
+  }
   function releaseStone(mesh,stone) {
+    bankSoil?.contacts.remove(mesh);
     stone.physics.dispose();
     stone.support = null;
     stone.contacts = new Set();
@@ -266,7 +274,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
         body.setCollisionCallbackEnabled(false);
       }
       stone.contacts=null;
-      stone.support = support;
+      restOn(mesh,stone,support);
       stone.previousFoot = null;
     }
   });
@@ -308,7 +316,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       const key = savedStones[i].support;
       if (typeof key!=='string') return;
       const stone = stones.get(mesh), support = byKey.get(key);
-      if (support && support!==stone.physics.body && support.getMotionType()===PhysicsMotionType.STATIC) stone.support=support;
+      if (support && support!==stone.physics.body && support.getMotionType()===PhysicsMotionType.STATIC) restOn(mesh,stone,support);
       else releaseStone(mesh,stone);
     });
   }
@@ -353,6 +361,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   scene.onDisposeObservable.addOnce(() => {clearInterval(timer);window.removeEventListener('pagehide',save);});
 
   function removeStone(mesh) {
+    bankSoil?.contacts.remove(mesh);
     stones.get(mesh).physics.dispose();
     stones.delete(mesh);
     glass.removeContents?.([mesh]);

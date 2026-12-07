@@ -11,6 +11,17 @@ const forms = {
   cushion:{radius:.18,depth:.92,lift:.143,shoots:310},
 };
 
+// Offsets from the editable bank patch, in jar coordinates. The large crown
+// sits behind the rock toe. Smaller colonies reach the water between bare gaps.
+const bankColonies=[
+  {dx:-.158,dz:-.004,radius:.126,depth:.76,lift:.061,shoots:87},
+  {dx:.026,dz:.008,radius:.110,depth:.66,lift:.036,shoots:63},
+  {dx:-.080,dz:.145,radius:.149,depth:.75,lift:.091,shoots:127},
+  {dx:-.189,dz:.211,radius:.098,depth:.76,lift:.058,shoots:74},
+  {dx:-.127,dz:.273,radius:.065,depth:.77,lift:.041,shoots:44},
+  {dx:-.252,dz:.151,radius:.044,depth:.82,lift:.027,shoots:21},
+].map(form=>({...form,bank:true}));
+
 export function readMossPatches(value,limit) {
   // Pairs from older gardens keep the original, unshaped shoot geometry.
   return Array.isArray(value) ? value.slice(0,limit).filter(p=>
@@ -29,13 +40,20 @@ function samplePatch(cx,cz,form,t,a) {
   const crown=Math.max(0,1-t*t);
   const variation=.5+.5*Math.sin(28*x+phase)*Math.cos(25*z-phase);
   const warm=.5+.5*Math.sin(8*x+2*Math.sin(6*z)+phase*.23);
+  if (form.bank) {
+    // Slip the thin perimeter below the soil. The tallest, denser shoots
+    // share this crown with the felt underneath; isolated tips stay rooted.
+    const lobes=Math.max(0,crown+.20*t*Math.sin(5*a+phase)*Math.cos(3*a-phase));
+    const lift=form.lift*lobes*(.66+.34*variation)-.005-.019*t**3;
+    return {x,z,lift,light:.39+.39*crown+.17*variation,warm:.21+.62*warm};
+  }
   // Offset lobes share a skirt, but leave a shallow saddle between crowns.
   const ridge=.68+.32*Math.cos(6*t*Math.cos(a)+phase)*Math.cos(4*t*Math.sin(a)-phase*.36);
   const growth=cushion ? .27+.96*ridge*ridge : .34+.66*variation;
   return {x,z,lift:form.lift*crown*growth*size-.006,light:.62+.20*crown+.20*variation,warm};
 }
 
-export function createEditorMoss(scene, patches, heightAt, pathBed) {
+export function createEditorMoss(scene, patches, heightAt, pathBed, bankMoss) {
   const mesh=createMossTuft(scene);
   const details=createMossDetails(scene,mesh.material);
   const bed=new Mesh('Planted moss · bed',scene);
@@ -105,8 +123,39 @@ export function createEditorMoss(scene, patches, heightAt, pathBed) {
         if (!pathBed.erasedAt(x,z)) shoot(x,z,a,.75+.49*colony(x,z)+.24*Math.cos(a));
       }
     }
+    function plantBankColony(index,cx,cz,form) {
+      addBed(cx,cz,form,index);
+      const phase=cx*19+cz*13;
+      for (let i=0;i<form.shoots;i++) {
+        const t=Math.sqrt(i/form.shoots);
+        const scatter=.5+.5*Math.sin(i*73.23+phase*5.43);
+        if (t>.50 && scatter<(t-.50)*1.61) continue;
+        const angle=i*2.39996+phase+.09*Math.sin(17*i+phase);
+        const {x,z,lift,warm}=samplePatch(cx,cz,form,t,angle);
+        const rootLift=Math.max(-.003,lift);
+        const size=(.60+.19*Math.sin(i*19+phase))*(.51+.65*(1-t*t));
+        // Upright shoots break up each crown. Thinner branches fan out
+        // at its edge, with just a few spanning the gap to the stone.
+        if (i%4!==0 && (t<.68 || i%2!==0)) {
+          shoot(x,z,angle,size,size*(.58+.34*scatter),rootLift-.002,warm);
+          continue;
+        }
+        const yaw=Math.atan2(x-cx,z-cz)+.52*Math.sin(5*i+phase);
+        const length=.029+.019*size+(t>.68 && scatter>.96 ? .027 : 0);
+        const endX=x+length*Math.sin(yaw),endZ=z+length*Math.cos(yaw);
+        if (!fits(x,z) || !fits(endX,endZ)) continue;
+        const rootY=heightAt(x,z);
+        const rim=samplePatch(cx,cz,form,Math.min(1,t+length/form.radius),angle);
+        const pitch=Math.atan2(rootY+rootLift-heightAt(endX,endZ)-Math.max(0,rim.lift),length);
+        details.runners.add(x,rootY+rootLift+.003,z,length,yaw,pitch,warm,length*(.48+.16*scatter));
+      }
+    }
     for (const [index,[cx,cz,kind]] of patches.entries()) {
       const phase=cx*19+cz*13, form=forms[kind];
+      if (kind==='carpet' && bankMoss && cx===bankMoss[0] && cz===bankMoss[1]) {
+        for (const colony of bankColonies) plantBankColony(index,cx+colony.dx,cz+colony.dz,colony);
+        continue;
+      }
       if (form) addBed(cx,cz,form,index);
       if (kind==='cushion' && Math.cos(phase*1.7)>.02) {
         const size=.076+.019*Math.sin(phase);
@@ -157,5 +206,5 @@ export function createEditorMoss(scene, patches, heightAt, pathBed) {
     details.capsules.flush();
   }
   rebuild();
-  return {meshes:[mesh,bed,details.runners.mesh,details.capsules.mesh],bed,rebuild,patchForFace:face=>facePatches[face]};
+  return {meshes:[mesh,bed,details.runners.mesh,details.capsules.mesh],shootMaterial:mesh.material,bed,rebuild,patchForFace:face=>facePatches[face]};
 }
