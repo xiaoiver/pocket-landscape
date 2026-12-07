@@ -3,6 +3,7 @@ import {blankDrainageLift,soilLevel} from '../source/editor-soil.js';
 import {bankSurface} from '../source/shallow-pool.js';
 import {pebbleGeometry,pebbleSeed} from '../source/procedural-pebble.js';
 import {scenePresets,upgradeShoreStones} from '../source/scene-presets.js';
+import {seatStaghornStones,staghornSoilRelief} from '../source/staghorn-soil-relief.js';
 import {presetKey} from '../source/preset-library.js';
 import {readPlants} from '../source/editor-plants.js';
 import {readMossPatches} from '../source/editor-moss.js';
@@ -43,6 +44,24 @@ const upgraded=upgradeShoreStones([moved,poured]);
 assert.deepEqual(upgraded[0],{...second.stones[0],p:moved.p,q:moved.q});
 assert.deepEqual(upgraded[1],poured);
 assert.deepEqual(upgradeShoreStones(upgraded),upgraded);
+
+// The top of a saved pile can precede its support in the snapshot.
+const savedGarden=structuredClone(second);
+const floorStone=savedGarden.stones[0], originalY=floorStone.p[1];
+const soilShift=staghornSoilRelief(floorStone.p[0],floorStone.p[2]);
+savedGarden.stones=[
+  {p:[.01,.55,.70],support:'stone-2'}, {p:[.45,.66,.08],support:'rock-0'},
+  floorStone, {p:[0,1,0],velocity:[0,-1,0]},
+];
+seatStaghornStones(savedGarden);
+assert.equal(savedGarden.stones[0].p[1],.55+soilShift);
+assert.equal(floorStone.p[1],originalY+soilShift);
+const rock=savedGarden.rocks[0];
+assert.equal(savedGarden.stones[1].p[1],.66+staghornSoilRelief(rock.x,rock.z));
+assert.equal(savedGarden.stones[3].p[1],1);
+const reseated=structuredClone(savedGarden);
+seatStaghornStones(savedGarden);
+assert.deepEqual(savedGarden,reseated);
 
 const shapes=new Set();
 for (const {seed,r} of second.stones) {
