@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import {blankDrainageLift,soilLevel} from '../source/editor-soil.js';
+import {bankSurface} from '../source/shallow-pool.js';
+import {pebbleGeometry,pebbleSeed} from '../source/procedural-pebble.js';
+import {scenePresets,upgradeShoreStones} from '../source/scene-presets.js';
+import {presetKey} from '../source/preset-library.js';
+import {readPlants} from '../source/editor-plants.js';
+import {readMossPatches} from '../source/editor-moss.js';
+
+const garden=scenePresets['staghorn-garden'];
+const layout=garden.createLayout();
+const second=garden.createLayout();
+assert.deepEqual(layout,second);
+assert.deepEqual(readPlants(layout.plants),layout.plants);
+assert.deepEqual(readMossPatches(layout.patches,48),layout.patches);
+const mount=layout.plants.find(plant=>plant.kind==='staghorn').mount;
+assert.equal(layout.rocks.find(rock=>rock.id===mount.rock).scan,'04');
+layout.rocks.length=0;
+mount.point[0]=5;
+assert.ok(second.rocks.length);
+assert.notEqual(second.plants[0].mount.point[0],mount.point[0]);
+
+const keys=Object.keys(scenePresets).map(kind=>presetKey('draft',kind));
+assert.equal(new Set(keys).size,keys.length);
+assert.ok(keys.every(Boolean));
+assert.equal(presetKey('draft'),'pocket-landscape.fern-path.v1.draft');
+assert.equal(presetKey('draft','pebble-slope'),'pocket-landscape.pebble-slope.v1.draft');
+assert.equal(presetKey('draft','unknown'),null);
+
+// Every preplaced shoreline stone keeps its original location and its own
+// shape across upgrades, including copies with missing stones and later pours.
+const legacy=second.stones.map((s,i)=>{
+  const [x,,z]=s.p, radius=s.r[0], turn=i*1.19;
+  const bed=soilLevel(second.mounds,x,z)+blankDrainageLift;
+  return {p:[x,bankSurface(second.pool,x,z,bed)+.20*radius,z],q:[0,Math.sin(turn),0,Math.cos(turn)],
+    r:[radius,.55*radius,.76*radius],t:i%6,support:'Editor soil'};
+});
+assert.equal(legacy.length,19);
+assert.deepEqual(upgradeShoreStones(legacy.toReversed()),second.stones.toReversed());
+const moved={...legacy[0],p:[.12,.42,.21],q:[0,0,0,1]};
+const poured={...moved,r:[.041,.021,.033]};
+const upgraded=upgradeShoreStones([moved,poured]);
+assert.deepEqual(upgraded[0],{...second.stones[0],p:moved.p,q:moved.q});
+assert.deepEqual(upgraded[1],poured);
+assert.deepEqual(upgradeShoreStones(upgraded),upgraded);
+
+const shapes=new Set();
+for (const {seed,r} of second.stones) {
+  const make=()=>pebbleGeometry(seed,r);
+  const {positions,normals,indices,colors,uvs}=make();
+  assert.deepEqual(make().positions,positions);
+  shapes.add(JSON.stringify(pebbleGeometry(seed,[1,1,1]).positions));
+  assert.ok(positions.every(Number.isFinite));
+  assert.equal(uvs.length,2*positions.length/3);
+  assert.equal(colors.length,4*positions.length/3);
+  const edges=new Map();
+  for (let i=0;i<indices.length;i+=3) {
+    for (let j=0;j<3;j++) {
+      const a=indices[i+j],b=indices[i+(j+1)%3];
+      assert.ok(a>=0 && a<positions.length/3);
+      const edge=Math.min(a,b)+','+Math.max(a,b);
+      edges.set(edge,(edges.get(edge) || 0)+1);
+    }
+  }
+  assert.ok([...edges.values()].every(count=>count===2));
+  for (let i=0;i<positions.length;i+=3)
+    assert.ok(positions[i]*normals[i]+positions[i+1]*normals[i+1]+positions[i+2]*normals[i+2]>0);
+}
+assert.equal(shapes.size,19);
+
+assert.equal(pebbleSeed({...moved,shoreSeed:12}),12);
+assert.equal(pebbleSeed({...moved,seed:0}),0);
+assert.equal(pebbleSeed(poured),pebbleSeed({...poured,p:[0,.4,0],q:legacy[2].q}));
+assert.notEqual(pebbleSeed(poured),pebbleSeed({...poured,t:poured.t+1}));
