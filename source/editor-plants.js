@@ -3,6 +3,7 @@ import {Matrix, Mesh, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 import {prepareFoliage} from './foliage.js';
 import {enableLeafPicking} from './leaf-picking.js';
 import {glassInnerRadiusAt, vesselWalls} from './glass.js';
+import {createTrailingMossTemplate,settleTrailingMoss} from './trailing-moss.js';
 import {createMushroomTemplate} from './woodland-mushrooms.js';
 import {createStaghornFern} from './staghorn-fern.js';
 import {settleRockFern,staghornMountFrame,validRockMount} from './staghorn-mount.js';
@@ -17,7 +18,8 @@ const varieties = {
   fittonia: {name:'Pink Angel Fittonia · harenil', height:.46},
 };
 export const basePlantNames = [...new Set(Object.values(varieties).flatMap(v => v.parts ?? []))];
-export const isPlantTool = kind => kind==='mushrooms' || Object.hasOwn(varieties,kind);
+export const canMountPlant = kind => kind==='staghorn' || kind==='trailing-moss';
+export const isPlantTool = kind => kind==='trailing-moss' || kind==='mushrooms' || Object.hasOwn(varieties,kind);
 export const maxPlants = 16;
 
 export function readPlants(saved) {
@@ -25,7 +27,7 @@ export function readPlants(saved) {
   return saved.filter(p => p && isPlantTool(p.kind) &&
     Number.isFinite(p.x) && Number.isFinite(p.z) && Math.hypot(p.x,p.z)<=1.33 &&
     Number.isFinite(p.yaw)).slice(0,maxPlants).map(p=>{
-      if (!p.mount || (p.kind==='staghorn' && validRockMount(p.mount))) return p;
+      if (!p.mount || (canMountPlant(p.kind) && validRockMount(p.mount))) return p;
       const {mount,...groundPlant}=p;
       return groundPlant;
     });
@@ -130,6 +132,17 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks,gradedFronds,c
     }
   }
   function settle(mesh, plant) {
+    if (plant.kind==='trailing-moss') {
+      const support=plant.mount && rocks.surfaceFor(plant.mount.rock);
+      const rock=support?.isEnabled(false) ? support : null;
+      if (!rock) delete plant.mount;
+      const contact=settleTrailingMoss(mesh,plant,rock,heightAt,vessel.type);
+      if (rock) {
+        const fit=1.32/Math.max(1.32,Math.hypot(contact.x,contact.z));
+        plant.x=contact.x*fit;plant.z=contact.z*fit;
+      }
+      return;
+    }
     const {radius,height,mountFrame,scale,seatFeet} = templates.get(plant.kind);
     if (plant.mount) {
       const rock=rocks.surfaceFor(plant.mount.rock);
@@ -165,6 +178,7 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks,gradedFronds,c
     seatFeet?.(mesh,heightAt);
   }
   function add(plant) {
+    if (plant.kind==='trailing-moss' && !templates.has(plant.kind)) templates.set(plant.kind,createTrailingMossTemplate(scene));
     if (plant.kind==='mushrooms' && !templates.has(plant.kind)) templates.set(plant.kind,createMushroomTemplate(scene));
     const {mesh:source,seatFeet} = templates.get(plant.kind);
     const mesh = source.clone('Planted '+plant.kind,null,true);

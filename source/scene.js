@@ -155,7 +155,7 @@ async function start(){
     }
     camera.setTarget(new Vector3(0,.98,0));
     camera.alpha = homeAlpha;
-    camera.beta = 1.02;
+    camera.beta = kind==='rainforest-wall' ? 1.36 : 1.02;
     camera.radius = fit();
     glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],glassOptions);
     await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{library,storageKey:key,kind,previewOnly:!editorMode});

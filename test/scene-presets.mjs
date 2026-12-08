@@ -116,3 +116,14 @@ for (const fruit of autumn.stones) {
   }
   assert.ok(Math.abs(nearest)<1e-6);
 }
+
+const wall=scenePresets['rainforest-wall'].createLayout();
+assert.equal(wall.vessel,'bottle');
+assert.equal(wall.sealed,true);
+assert.deepEqual(scenePresets['rainforest-wall'].createLayout(),wall);
+assert.deepEqual(readPlants(wall.plants),wall.plants);
+assert.deepEqual(readMossPatches(wall.patches,48),wall.patches);
+const hanging=wall.plants.filter(p=>p.kind==='trailing-moss');
+assert.equal(new Set(hanging.map(p=>p.mount.rock)).size,2);
+assert.ok(hanging.every(p=>wall.rocks.some(rock=>rock.id===p.mount.rock)));
+assert.ok(wall.pool.level>soilLevel(wall.mounds,wall.pool.x,wall.pool.z)+blankDrainageLift+staghornSoilRelief(wall.pool.x,wall.pool.z));

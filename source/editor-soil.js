@@ -54,7 +54,8 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
   const oak=terrain==='autumn-oaks';
   const starter=terrain==='starter';
   const stoneGarden=terrain==='staghorn-garden';
-  const sculpted=starter || stoneGarden;
+  const rainforest=terrain==='rainforest-wall';
+  const sculpted=starter || stoneGarden || rainforest;
   const mesh = new Mesh('Editor soil', scene);
   const rimColumns = earth && bankRim(earth);
   if (earth) {
@@ -86,6 +87,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     // Build new pools into the starter terrain. The authored stone garden
     // keeps its clods on top of its existing shoreline.
     if (starter) return bankSurface(poolAt(),x,z,bed+starterSoilRelief(x,z));
+    if (rainforest) return bankSurface(poolAt(),x,z,bed+staghornSoilRelief(x,z));
     if (oak) return bankSurface(poolAt(),x,z,bed+.56*staghornSoilRelief(x,z));
     return bankSurface(poolAt(),x,z,bed)+(stoneGarden ? staghornSoilRelief(x,z) : 0);
   }
@@ -110,7 +112,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     mesh.setEnabled(!restHeight || mounds.length>0 || loose.marks.length>0 || Boolean(poolAt()));
     if (!mesh.isEnabled()) { inclusions?.mesh.setEnabled(false); return; }
     const segments=rimColumns ? rimColumns.length-1 : gravelCrest?.length ?? (stoneGarden ? 192 : 128);
-    const rings=stoneGarden ? 64 : starter || oak ? 48 : 36, tilesPerUnit=1.4;
+    const rings=stoneGarden || rainforest ? 64 : starter || oak ? 48 : 36, tilesPerUnit=1.4;
     const positions = [], indices = [], uvs = [], normals = [];
     const inBrush = [];
     function topVertex(x,z) {

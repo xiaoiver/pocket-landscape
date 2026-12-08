@@ -6,7 +6,7 @@ import {installPebblePour,tapHandful} from './pebble-pour.js';
 import {installEditorCursor} from './editor-cursor.js';
 import {installEditHistory} from './edit-history.js';
 import {createEditorAnimals,maxAnimals} from './editor-animals.js';
-import {basePlantNames, createEditorPlants, isPlantTool, maxPlants, readPlants} from './editor-plants.js';
+import {basePlantNames, canMountPlant, createEditorPlants, isPlantTool, maxPlants, readPlants} from './editor-plants.js';
 import {createEditorRocks, maxRocks, rockModelNames} from './editor-rocks.js';
 import {createShallowPool,nearPool,placePool,readPool} from './shallow-pool.js';
 import {rockMountFromHit} from './staghorn-mount.js';
@@ -152,7 +152,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   shadows.addShadowCaster(soil.mesh);
   const vessel = createEditorVessel(scene,glass,shadows,layout.vessel,layout.sealed,lamp,books);
   const water=createShallowPool(scene,glass,desk,heightAt,layout.starterBed ? glass.innerRadiusAt : null);
-  const bankSoil=(sculpted || layout.starterBed) ? new StaghornLoam(soil.mesh.material,heightAt,layout.starterBed) : null;
+  const bankSoil=(sculpted || layout.starterBed || kind==='rainforest-wall') ? new StaghornLoam(soil.mesh.material,heightAt,layout.starterBed) : null;
   function refreshWater() {
     const limit=pool && Math.min(1.31,glassInnerRadiusAt(pool.level,vesselWalls[vessel.type])-.012);
     water.rebuild(pool,limit,bankSoil?.moisture,bankSoil?.seepage);
@@ -192,7 +192,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   const foliage = [...specimens,...base.filter(mesh => basePlantNames.includes(mesh.name))];
   const rocks = createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,sources:base,saved:layout.rocks});
   const plants = createEditorPlants(scene,{
-    foliage,staghorn,rocks,gradedFronds:sculpted,contactMossMaterial:sculpted ? moss.shootMaterial : undefined,
+    foliage,staghorn,rocks,gradedFronds:sculpted || kind==='rainforest-wall',contactMossMaterial:sculpted ? moss.shootMaterial : undefined,
   },glass,shadows,heightAt,vessel,layout.plants,Boolean(preset));
   const authored = preset && editFernPath(preset,heightAt,restHeight,layout.edits,vessel,curve);
   const authoredRocks=rocks.authored;
@@ -626,7 +626,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     notice.textContent = target?.deskProp ? (target.deskProp===books ? wording('点选桌面放置书摞','Tap the tabletop to place the books') : wording('点选桌面放置台灯','Tap the tabletop to place the lamp')) : target ? wording('点选落点，或按 Delete / Backspace 删除','Tap a destination, or press Delete / Backspace to remove') : '';
     if (leaf) notice.textContent+=wording('。用箭头或 Q / E 转动栎叶。','. Use the arrows or Q / E to turn the leaf.');
     if (rock) notice.textContent+=wording('。用箭头或 Q / E 转动景石。','. Use the arrows or Q / E to turn the rock.');
-    if (plants.planted.get(target?.mesh)?.kind==='staghorn') notice.textContent+=wording('。点石面附着，点土面栽种。','. Tap a rock face to attach, or soil to plant.');
+    if (canMountPlant(plants.planted.get(target?.mesh)?.kind)) notice.textContent+=wording('。点石面附着，点土面栽种。','. Tap a rock face to attach, or soil to plant.');
   }
   const buttons = [...document.querySelectorAll('[data-editor-tool]')];
   const canvas = scene.getEngine().getRenderingCanvas();
@@ -692,9 +692,10 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     for (const choice of choices) choice.setAttribute('aria-pressed',String(choice.dataset.animal===animalKind));
   }
   function reflectToolHint() {
-    const show = active && ['pebbles','staghorn','oak-leaf','acorn'].includes(tool);
+    const show = active && ['pebbles','staghorn','trailing-moss','oak-leaf','acorn'].includes(tool);
     hint.hidden = !show;
     hint.textContent = tool==='staghorn' ? wording('点石面附着，点土面栽种。','Tap a rock face to attach the fern, or soil to plant it.') : pourHint;
+    if (tool==='trailing-moss') hint.textContent=wording('点景石种垂苔，点土面让它匍匐生长。','Tap a rock to drape moss, or soil to grow a creeping patch.');
     if (tool==='oak-leaf') hint.textContent=wording('点土面铺一片栎叶，用手形工具选中后可旋转。','Tap soil to lay a leaf. Select it with the hand to rotate.');
     if (tool==='acorn') hint.textContent=wording('点坡面落下一颗橡实，看它滚向坡脚。','Tap a slope to drop an acorn and watch it roll.');
     if (show) canvas.setAttribute('aria-describedby','pour-hint');
@@ -816,12 +817,12 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   });
   document.getElementById('turn-left').addEventListener('click',() => rotateSelection(1));
   document.getElementById('turn-right').addEventListener('click',() => rotateSelection(-1));
-  function placingStaghorn() {
-    return tool==='staghorn' || (tool==='move' && plants.planted.get(selected?.mesh)?.kind==='staghorn');
+  function placingRockPlant() {
+    return canMountPlant(tool==='move' ? plants.planted.get(selected?.mesh)?.kind : tool);
   }
   function applyHit(hit) {
     if (!hit?.pickedPoint) return;
-    const rock=placingStaghorn() ? rocks.surfaceId(hit.pickedMesh) : undefined;
+    const rock=placingRockPlant() ? rocks.surfaceId(hit.pickedMesh) : undefined;
     const mount=rock!==undefined ? rockMountFromHit(hit,rock) : undefined;
     apply(hit.pickedPoint,hit.pickedMesh,authored?.picked(hit),hit.faceId,mount);
   }
@@ -969,7 +970,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     }
     const objects = tool === 'erase' || (tool === 'move' && !selected);
     const planting = tool === 'water' || tool === 'moss' || tool === 'cushion' || tool === 'rock' || isPlantTool(tool) || tool === 'animal' || tool==='oak-leaf' || tool==='acorn';
-    const pickRock=placingStaghorn() || tool==='oak-leaf' || (tool==='move' && leaves.placed.has(selected?.mesh));
+    const pickRock=placingRockPlant() || tool==='oak-leaf' || (tool==='move' && leaves.placed.has(selected?.mesh));
     const hit = pickGround(scene.pointerX,scene.pointerY,m => m.isEnabled() && (
       grounds.has(m) || (pickRock && rocks.surfaceId(m)!==undefined) || (tool==='erase' && (m===deskSoil.mesh || m===moss.bed || m===water.mesh)) || (tool==='move' && !selected && (lamp.meshes.includes(m) || books.meshes.includes(m))) || (tool==='erase' && originalMoss?.layers.includes(m)) || (!planting && !selected && stones.has(m)) ||
       (objects && (leaves.placed.has(m) || rocks.placed.has(m) || animals.placed.has(m) || (m.isPickable && plants.planted.has(m)) || authored?.pickable(m)))
@@ -982,7 +983,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     if (event.key !== 'Enter' || event.repeat || tool==='path') return;
     event.preventDefault();
     if (tool==='pebbles') {pour(new Vector3(0,heightAt(0,0),0));return;}
-    if (placingStaghorn()) {
+    if (placingRockPlant()) {
       applyHit(scene.pickWithRay(new Ray(new Vector3(0,3,0),Vector3.Down()),
         m=>m.isEnabled() && (grounds.has(m) || rocks.surfaceId(m)!==undefined)));
       return;
