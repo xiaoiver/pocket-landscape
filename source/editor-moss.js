@@ -258,6 +258,12 @@ export function createEditorMoss(scene, patches, heightAt, pathBed, planting) {
     details.capsules.flush();
     details.leafy?.flush();
   }
+  function covers(x,z) {
+    return fits(x,z) && patches.some(([cx,cz,kind])=>{
+      const form=forms[kind],radius=form?.radius ?? .19;
+      return (x-cx)**2+(z-cz)**2 < (radius*.84)**2;
+    });
+  }
   rebuild();
-  return {meshes:[mesh,bed,details.runners.mesh,details.capsules.mesh,...(details.leafy ? [details.leafy.mesh] : [])],shootMaterial:mesh.material,bed,rebuild,patchForFace:face=>facePatches[face]};
+  return {covers,meshes:[mesh,bed,details.runners.mesh,details.capsules.mesh,...(details.leafy ? [details.leafy.mesh] : [])],shootMaterial:mesh.material,bed,rebuild,patchForFace:face=>facePatches[face]};
 }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {blankDrainageLift,soilLevel} from '../source/editor-soil.js';
+import {readOakLeaves,acornGeometry} from '../source/oak-litter.js';
+import {Quaternion,Vector3} from '@babylonjs/core';
 import {bankSurface} from '../source/shallow-pool.js';
 import {pebbleGeometry,pebbleSeed} from '../source/procedural-pebble.js';
 import {scenePresets,upgradeShoreStones} from '../source/scene-presets.js';
@@ -91,3 +93,26 @@ assert.equal(pebbleSeed({...moved,shoreSeed:12}),12);
 assert.equal(pebbleSeed({...moved,seed:0}),0);
 assert.equal(pebbleSeed(poured),pebbleSeed({...poured,p:[0,.4,0],q:legacy[2].q}));
 assert.notEqual(pebbleSeed(poured),pebbleSeed({...poured,t:poured.t+1}));
+
+// Leaf shape/colour and fruit poses survive a snapshot. Authored acorns
+// must touch the sloping soil even with a scale protruding from the cup.
+const autumn=scenePresets['autumn-oaks'].createLayout();
+assert.deepEqual(autumn,scenePresets['autumn-oaks'].createLayout());
+assert.deepEqual(readOakLeaves([...autumn.leaves,null,{x:0,z:0,yaw:0}, {...autumn.leaves[0],x:2}]),autumn.leaves);
+assert.ok(autumn.leaves.length>0);
+assert.equal(autumn.animals[0].kind,'deer');
+assert.equal(autumn.plants.filter(p=>p.kind==='mushrooms').length,1);
+assert.deepEqual(readPlants(autumn.plants),autumn.plants);
+for (const fruit of autumn.stones) {
+  assert.equal(fruit.kind,'acorn');
+  const {data,cupIndex}=acornGeometry(fruit.seed,fruit.r);
+  assert.ok(cupIndex>0 && cupIndex<data.indices.length);
+  const turn=Quaternion.FromArray(fruit.q),center=Vector3.FromArray(fruit.p);
+  let nearest=Infinity;
+  for (let i=0;i<data.positions.length;i+=3) {
+    const v=Vector3.FromArray(data.positions,i).applyRotationQuaternionInPlace(turn).addInPlace(center);
+    const soil=soilLevel(autumn.mounds,v.x,v.z)+blankDrainageLift+.56*staghornSoilRelief(v.x,v.z);
+    nearest=Math.min(nearest,v.y-soil);
+  }
+  assert.ok(Math.abs(nearest)<1e-6);
+}

@@ -1,5 +1,7 @@
 import {Quaternion,Vector3} from '@babylonjs/core';
 import {blankDrainageLift,soilLevel} from './editor-soil.js';
+import {staghornSoilRelief} from './staghorn-soil-relief.js';
+import {restingAcorn} from './oak-litter.js';
 import {bankSurface,placePool} from './shallow-pool.js';
 
 export const defaultPreset='fern-path';
@@ -24,8 +26,33 @@ const stoneGardenMoss={shore:stoneGardenBank,
 export const scenePresets={
   [defaultPreset]:{name:['蕨间小径','Fern Path']},
   'staghorn-garden':{name:['鹿角蕨石庭','Staghorn Rock Garden'],createLayout:staghornGarden,moss:stoneGardenMoss},
+  'autumn-oaks':{name:['秋日栎林','Autumn Oak Grove'],createLayout:autumnOaks},
   'pebble-slope':{name:['卵石坡','Pebble Slope'],createLayout:pebbleSlope},
 };
+
+function autumnOaks() {
+  const mounds=[[-.76,-.50],[-.56,-.46],[-.35,-.57],[.07,-.68],[.46,-.48],[-.84,.02]];
+  const ground=(x,z)=>soilLevel(mounds,x,z)+blankDrainageLift+.56*staghornSoilRelief(x,z);
+  // An open sweep of litter leads from the fawn's bank to the foreground.
+  const litter=[
+    [-.84,.19,-1.0,32],[-.64,.34,-.38,7],[-.53,.46,1.08,48],[-.75,.56,.81,20],
+    [-.33,.39,-.48,36],[-.10,.57,.96,23],[.02,.39,2.42,92],[.32,.52,-1.15,47],
+    [.55,.32,-.86,91],[.74,.18,.95,15],[.58,.12,2.30,17],[.84,-.12,-.20,26],
+    [.44,-.28,.38,55],[.14,-.34,1.61,39],[-.17,-.17,2.42,54],[-.69,-.28,1.14,61],
+    [-.50,.76,2.56,27],[.20,.84,-.73,35],[.72,-.48,.82,24],
+    [-.73,.47,-2.27,73],[-.51,.36,.19,99],[-.61,.79,1.31,31],[-.26,.76,-1.82,64],
+    [.08,.52,-2.87,74],[.64,.24,-1.48,38],[.69,-.15,1.92,14],[-.94,.22,-.13,56],
+  ];
+  return {vessel:'open',mounds,
+    leaves:litter.map(([x,z,yaw,seed])=>({x,z,yaw,seed})),
+    stones:[restingAcorn(.37,.28,-.51,28,ground),restingAcorn(-.35,.72,2.95,93,ground)],
+    rocks:[{id:1,scan:'03',x:.52,z:.07,yaw:-.72},{id:2,scan:'06',x:-.81,z:-.23,yaw:.43}],
+    animals:[{kind:'deer',x:-.32,z:-.39,yaw:.32}],
+    plants:[{kind:'fernC',x:.48,z:-.72,yaw:2.1},{kind:'mushrooms',x:.734,z:-.09,yaw:.50}],
+    patches:[[-.52,-.65,'cushion'],[-.77,-.46,'carpet'],[-.48,-.29,'carpet'],[-.29,-.59,'carpet'],
+      [-.84,-.06,'cushion'],[.44,-.17,'carpet'],[.64,-.08,'cushion'],[.73,-.29,'carpet'],[.26,-.57,'carpet']],
+  };
+}
 
 function pebbleSlope() {
   const mounds=[[-.66,-.48],[-.46,-.35],[-.57,-.12],[-.42,.02],[-.62,.18],[-.52,.38],[-.69,.52]];
@@ -62,6 +89,7 @@ function staghornGarden() {
       r:[r,height,width],t:i%6,support:'Editor soil'};
   });
   return {vessel:'bowl',mounds,pool,stones,
+    animals:[{kind:'hedgehog',x:-.27,z:.26,yaw:.94}],
     rocks:[{id:1,scan:'04',x:-.39,z:-.22,yaw:.13},{id:2,scan:'06',x:.53,z:-.43,yaw:1.1},
       {id:3,scan:'03',x:-.62,z:.36,yaw:-.8},{id:4,scan:'05',x:.72,z:.12,yaw:-.35}],
     plants:[{kind:'staghorn',x:-.39,z:-.12,yaw:0,mount},{kind:'fernC',x:.40,z:-.59,yaw:1.7}],

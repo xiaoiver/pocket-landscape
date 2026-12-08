@@ -1,6 +1,7 @@
 import {Color3, Mesh, PBRMaterial, PhysicsAggregate, PhysicsShapeType, Texture, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 
 import {starterSoilRelief,staghornSoilRelief,staghornFaceInset} from './staghorn-soil-relief.js';
+import {createLeafMouldTexture} from './oak-litter.js';
 import {bankSurface} from './shallow-pool.js';
 
 export function createSoilCollider(mesh) {
@@ -50,6 +51,7 @@ function bankRim(earth) {
 }
 
 export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose, poolAt=()=>null, terrain, gravelCrest) {
+  const oak=terrain==='autumn-oaks';
   const starter=terrain==='starter';
   const stoneGarden=terrain==='staghorn-garden';
   const sculpted=starter || stoneGarden;
@@ -61,16 +63,16 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
   } else {
     const soil = new PBRMaterial('Loose humus', scene);
     const texture = id => new Texture('data:image/jpeg;base64,' + document.getElementById(id).textContent, scene, false, false);
-    soil.albedoTexture = texture('substrate-humus');
+    soil.albedoTexture = oak ? createLeafMouldTexture(scene) : texture('substrate-humus');
     soil.bumpTexture = texture('substrate-humus-normal');
-    soil.bumpTexture.level = .55;
+    soil.bumpTexture.level = oak ? .23 : .55;
     if (starter) {
       soil.bumpTexture.level=.85;
       soil.bumpTexture.gammaSpace=false;
       soil.invertNormalMapX=!scene.useRightHandedSystem;
       soil.invertNormalMapY=scene.useRightHandedSystem;
     }
-    soil.albedoColor = sculpted ? new Color3(.88,.86,.80) : new Color3(.62,.52,.42);
+    soil.albedoColor = oak ? new Color3(.88,.80,.72) : sculpted ? new Color3(.88,.86,.80) : new Color3(.62,.52,.42);
     soil.roughness = .95;
     soil.metallic = 0;
     soil.backFaceCulling = false;
@@ -84,6 +86,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     // Build new pools into the starter terrain. The authored stone garden
     // keeps its clods on top of its existing shoreline.
     if (starter) return bankSurface(poolAt(),x,z,bed+starterSoilRelief(x,z));
+    if (oak) return bankSurface(poolAt(),x,z,bed+.56*staghornSoilRelief(x,z));
     return bankSurface(poolAt(),x,z,bed)+(stoneGarden ? staghornSoilRelief(x,z) : 0);
   }
   function baseHeight(x,z) {
@@ -107,7 +110,7 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     mesh.setEnabled(!restHeight || mounds.length>0 || loose.marks.length>0 || Boolean(poolAt()));
     if (!mesh.isEnabled()) { inclusions?.mesh.setEnabled(false); return; }
     const segments=rimColumns ? rimColumns.length-1 : gravelCrest?.length ?? (stoneGarden ? 192 : 128);
-    const rings=stoneGarden ? 64 : starter ? 48 : 36, tilesPerUnit=1.4;
+    const rings=stoneGarden ? 64 : starter || oak ? 48 : 36, tilesPerUnit=1.4;
     const positions = [], indices = [], uvs = [], normals = [];
     const inBrush = [];
     function topVertex(x,z) {
