@@ -1,7 +1,5 @@
-import {prepareHandmadeSurface} from './handmade-surface.js';
-import {preparePapercut} from './papercut.js';
-import {prepareWatercolor} from './watercolor.js';
 import {Matrix,Mesh,PBRMaterial,Quaternion,Texture,Vector3,VertexData} from '@babylonjs/core';
+import {forebankSurface} from './forebank-moss.js';
 import {createMossDetails} from './moss-details.js';
 import {plantedX} from './path-route.js';
 import {createMossTuft,colony} from './moss-cushions.js';
@@ -29,7 +27,7 @@ export function readMossPatches(value,limit) {
     Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.hypot(p[0],p[1])<=1.33) : [];
 }
 
-function samplePatch(cx,cz,form,t,a) {
+function samplePatch(cx,cz,form,t,a,forebank=false) {
   const phase=cx*19+cz*13;
   const cushion=form===forms.cushion;
   const margin=.11*Math.sin(3*a+phase)+.065*Math.cos(5*a-phase)+.04*Math.sin(8*a+phase*.7);
@@ -50,33 +48,47 @@ function samplePatch(cx,cz,form,t,a) {
   // Offset lobes share a skirt, but leave a shallow saddle between crowns.
   const ridge=.68+.32*Math.cos(6*t*Math.cos(a)+phase)*Math.cos(4*t*Math.sin(a)-phase*.36);
   const growth=cushion ? .27+.96*ridge*ridge : .34+.66*variation;
-  return {x,z,lift:form.lift*crown*growth*size-.006,light:.62+.20*crown+.20*variation,warm};
+  const point={x,z,lift:form.lift*crown*growth*size-.006,light:.62+.20*crown+.20*variation,warm};
+  const mat=forebank && forebankSurface(x,z);
+  if (mat) {
+    // Sink the edge of each editable patch. Adjacent crowns share a profile
+    // but keep their own skirts, so erasing one leaves the others rooted.
+    const skirt=t**5;
+    const target=mat.lift*(1-skirt)-.008*skirt+.04*point.lift;
+    point.lift+=(target-point.lift)*mat.blend;
+    point.light+=(.39+.53*mat.crown-.13*mat.gap-point.light)*mat.blend;
+    point.warm+=(.32+.41*mat.crown-point.warm)*mat.blend;
+    point.mat=mat;
+  }
+  return point;
 }
 
-export function createEditorMoss(scene, patches, heightAt, pathBed, bankMoss) {
+export function createEditorMoss(scene, patches, heightAt, pathBed, planting) {
   const mesh=createMossTuft(scene);
-  const details=createMossDetails(scene,mesh.material);
+  const details=createMossDetails(scene,mesh.material,Boolean(planting?.forebank));
   const bed=new Mesh('Planted moss · bed',scene);
   const felt=new PBRMaterial('Moss · shaded undergrowth',scene);
   felt.albedoTexture=new Texture('data:image/jpeg;base64,'+document.getElementById('moss-bed').textContent,scene,false,false);
   felt.backFaceCulling=false;
   felt.twoSidedLighting=true;
   felt.roughness=.99;felt.metallic=0;felt.metallicF0Factor=.28;
-  prepareWatercolor(felt, 'moss');
-  preparePapercut(felt,'moss');
-  prepareHandmadeSurface(felt,'moss');
   bed.material=felt;bed.receiveShadows=true;
   const facePatches=[];
   const fits=(x,z)=>Math.hypot(x,z)<=1.306 && !pathBed?.onPath(x,z);
   const origin = new Vector3(), scale = new Vector3(), spin = new Quaternion(), transform = new Matrix();
+  const surfaceNormal=new Vector3(),align=new Quaternion(),up=Vector3.Up();
   function rebuild() {
     const matrices = [], tints=[], positions=[], indices=[], colors=[], uvs=[];
     facePatches.length=0;
-    function shoot(x,z,a,thickness,vertical=thickness,lift=-.005,warm) {
+    function shoot(x,z,a,thickness,vertical=thickness,lift=-.005,warm,normal) {
       if (!fits(x,z)) return;
       origin.set(x,heightAt(x,z)+lift,z);
       scale.set(thickness,vertical,thickness);
       Quaternion.RotationYawPitchRollToRef(a,.12*Math.cos(a),.12*Math.sin(a),spin);
+      if (normal) {
+        Quaternion.FromUnitVectorsToRef(up,normal,align);
+        align.multiplyToRef(spin,spin);
+      }
       Matrix.ComposeToRef(scale,spin,origin,transform);
       matrices.push(...transform.m);
       if (warm===undefined) tints.push(1,1,1,1);
@@ -84,13 +96,16 @@ export function createEditorMoss(scene, patches, heightAt, pathBed, bankMoss) {
     }
     // Continuous ground under the shoots gives the cushion a solid silhouette
     // from the side. Both surfaces follow the same irregular patch footprint.
-    function addBed(cx,cz,form,patchIndex) {
-      const first=positions.length/3, sides=32, rings=8;
+    function addBed(cx,cz,form,patchIndex,forebank=false) {
+      const first=positions.length/3, sides=32, rings=forebank ? 14 : 8;
       const visible=[];
       function vertex(t,a) {
-        const {x,z,lift,light,warm}=samplePatch(cx,cz,form,t,a);
-        positions.push(x,heightAt(x,z)+lift,z);
-        uvs.push(x/.46,z/.46);
+        const {x,z,lift,light,warm,mat}=samplePatch(cx,cz,form,t,a,forebank);
+        const y=heightAt(x,z)+lift;
+        positions.push(x,y,z);
+        // Project the felt along the sloping bank as well as across its top.
+        const v=mat ? z+mat.blend*((z-.34)*.24-(y-.50)*.66) : z;
+        uvs.push(x/.46,v/.46);
         visible.push(fits(x,z));
         const tone=light*(.93+.10*Math.sin(92*x)*Math.sin(103*z));
         colors.push((.70+.35*warm)*tone,.88*tone,(.85-.28*warm)*tone,1);
@@ -150,17 +165,49 @@ export function createEditorMoss(scene, patches, heightAt, pathBed, bankMoss) {
         details.runners.add(x,rootY+rootLift+.003,z,length,yaw,pitch,warm,length*(.48+.16*scatter));
       }
     }
+    function plantForebankTip(point,i,angle,t) {
+      const {x,z,lift,warm,mat}=point;
+      const scatter=.5+.5*Math.sin(i*67.31+angle);
+      if (mat.gap>.24+.63*scatter || lift<-.007 || !fits(x,z)) return;
+      const soilY=heightAt(x,z);
+      if (scatter<.25+.38*mat.crown) {
+        const step=.014,top=soilY+mat.lift;
+        const overX=heightAt(x+step,z)+(forebankSurface(x+step,z)?.lift ?? mat.lift);
+        const overZ=heightAt(x,z+step)+(forebankSurface(x,z+step)?.lift ?? mat.lift);
+        surfaceNormal.set(top-overX,1.55*step,top-overZ).normalize();
+        const size=.41+.35*mat.crown+.19*scatter;
+        shoot(x,z,angle,size,size*(.56+.23*scatter),lift-.002,warm,surfaceNormal);
+        return;
+      }
+      // At the foot of a cushion the shoots lie along the slope. Sample the
+      // destination height as well, so a twig stays in contact after sculpting.
+      const yaw=mat.crown>.28 ? angle+.83*Math.sin(11*i) : 1.2+1.46*Math.sin(12*z-7*x)+1.12*Math.sin(5*i);
+      const length=.030+.017*scatter+.015*(1-mat.crown);
+      const ex=x+length*Math.sin(yaw),ez=z+length*Math.cos(yaw);
+      if (!fits(ex,ez)) return;
+      const end=forebankSurface(ex,ez);
+      const y=soilY+lift;
+      const endLift=end ? lift+end.blend*(end.lift-mat.lift) : lift;
+      const pitch=Math.atan2(y-heightAt(ex,ez)-Math.max(0,endLift),length);
+      if (mat.crown<.40 && i%4===0) {
+        details.runners.add(x,y+.002,z,length,yaw,pitch,warm,.49*length);
+      } else {
+        const reach=length*Math.min(1.36,1/Math.max(.55,Math.cos(pitch)));
+        details.leafy.add(x,y+.002,z,reach,yaw,pitch-.19*mat.crown,warm,length*(.71+.24*(1-t)));
+      }
+    }
     for (const [index,[cx,cz,kind]] of patches.entries()) {
       const phase=cx*19+cz*13, form=forms[kind];
-      if (kind==='carpet' && bankMoss && cx===bankMoss[0] && cz===bankMoss[1]) {
+      if (kind==='carpet' && planting?.shore && cx===planting.shore[0] && cz===planting.shore[1]) {
         for (const colony of bankColonies) plantBankColony(index,cx+colony.dx,cz+colony.dz,colony);
         continue;
       }
-      if (form) addBed(cx,cz,form,index);
+      const forebank=planting?.forebank?.some(([x,z,type])=>x===cx && z===cz && type===kind);
+      if (form) addBed(cx,cz,form,index,forebank);
       if (kind==='cushion' && Math.cos(phase*1.7)>.02) {
         const size=.076+.019*Math.sin(phase);
         for (let k=0;k<4;k++) {
-          const p=samplePatch(cx,cz,form,.39+.22*Math.sin(k*5+phase),phase+.64*Math.cos(k*3.8));
+          const p=samplePatch(cx,cz,form,.39+.22*Math.sin(k*5+phase),phase+.64*Math.cos(k*3.8),forebank);
           if (fits(p.x,p.z) && Math.hypot(p.x,p.z)<1.26)
             details.capsules.add(p.x,heightAt(p.x,p.z)+p.lift,p.z,size*(1+.21*Math.sin(k*2)),phase+k*2,.10*Math.sin(k+phase),p.warm);
         }
@@ -170,7 +217,12 @@ export function createEditorMoss(scene, patches, heightAt, pathBed, bankMoss) {
         const a=i*2.39996+phase, t=Math.sqrt(i/count);
         if (form) {
           const angle=a+.046*Math.sin(17*i+phase);
-          const {x,z,lift,warm}=samplePatch(cx,cz,form,t,angle);
+          const point=samplePatch(cx,cz,form,t,angle,forebank);
+          const {x,z,lift,warm,mat}=point;
+          if (mat && .5+.5*Math.sin(i*71.23+phase)<mat.blend) {
+            plantForebankTip(point,i,angle,t);
+            continue;
+          }
           const spread=.9+.36*Math.sin(i*19+phase)+.26*(1-t);
           if (kind==='carpet' && i%3!==0) {
             const yaw=phase+.78*Math.sin(27*x+15*z)+.39*Math.sin(5*i);
@@ -204,7 +256,8 @@ export function createEditorMoss(scene, patches, heightAt, pathBed, bankMoss) {
     }
     details.runners.flush();
     details.capsules.flush();
+    details.leafy?.flush();
   }
   rebuild();
-  return {meshes:[mesh,bed,details.runners.mesh,details.capsules.mesh],shootMaterial:mesh.material,bed,rebuild,patchForFace:face=>facePatches[face]};
+  return {meshes:[mesh,bed,details.runners.mesh,details.capsules.mesh,...(details.leafy ? [details.leafy.mesh] : [])],shootMaterial:mesh.material,bed,rebuild,patchForFace:face=>facePatches[face]};
 }

@@ -1,8 +1,7 @@
 import {Color3, Mesh, PBRMaterial, PhysicsAggregate, PhysicsShapeType, Texture, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 
-import {staghornSoilRelief,staghornFaceInset} from './staghorn-soil-relief.js';
+import {starterSoilRelief,staghornSoilRelief,staghornFaceInset} from './staghorn-soil-relief.js';
 import {bankSurface} from './shallow-pool.js';
-import {prepareHandmadeSurface} from './handmade-surface.js';
 
 export function createSoilCollider(mesh) {
   return new PhysicsAggregate(mesh,PhysicsShapeType.MESH,{mass:0,friction:.85,restitution:0},mesh.getScene());
@@ -50,7 +49,10 @@ function bankRim(earth) {
   return columns.size > 2 ? [...columns.values()].sort((a,b)=>b.u-a.u) : null;
 }
 
-export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose, poolAt=()=>null,sculpted=false) {
+export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, loose, poolAt=()=>null, terrain, gravelCrest) {
+  const starter=terrain==='starter';
+  const stoneGarden=terrain==='staghorn-garden';
+  const sculpted=starter || stoneGarden;
   const mesh = new Mesh('Editor soil', scene);
   const rimColumns = earth && bankRim(earth);
   if (earth) {
@@ -62,19 +64,27 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     soil.albedoTexture = texture('substrate-humus');
     soil.bumpTexture = texture('substrate-humus-normal');
     soil.bumpTexture.level = .55;
+    if (starter) {
+      soil.bumpTexture.level=.85;
+      soil.bumpTexture.gammaSpace=false;
+      soil.invertNormalMapX=!scene.useRightHandedSystem;
+      soil.invertNormalMapY=scene.useRightHandedSystem;
+    }
     soil.albedoColor = sculpted ? new Color3(.88,.86,.80) : new Color3(.62,.52,.42);
     soil.roughness = .95;
     soil.metallic = 0;
     soil.backFaceCulling = false;
     mesh.material = soil;
   }
-  prepareHandmadeSurface(mesh.material,'soil');
   mesh.receiveShadows = true;
   let collider;
   function baseSurface(x,z) {
     const level = soilLevel(mounds,x,z);
     const bed=restHeight ? Math.min(1.28,restHeight(x,z) + level-.13-.09) : level+blankDrainageLift;
-    return bankSurface(poolAt(),x,z,bed)+(sculpted ? staghornSoilRelief(x,z) : 0);
+    // Build new pools into the starter terrain. The authored stone garden
+    // keeps its clods on top of its existing shoreline.
+    if (starter) return bankSurface(poolAt(),x,z,bed+starterSoilRelief(x,z));
+    return bankSurface(poolAt(),x,z,bed)+(stoneGarden ? staghornSoilRelief(x,z) : 0);
   }
   function baseHeight(x,z) {
     const y=baseSurface(x,z);
@@ -96,8 +106,8 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     collider = null;
     mesh.setEnabled(!restHeight || mounds.length>0 || loose.marks.length>0 || Boolean(poolAt()));
     if (!mesh.isEnabled()) { inclusions?.mesh.setEnabled(false); return; }
-    const segments=rimColumns ? rimColumns.length-1 : sculpted ? 192 : 128;
-    const rings=sculpted ? 64 : 36, tilesPerUnit=1.4;
+    const segments=rimColumns ? rimColumns.length-1 : gravelCrest?.length ?? (stoneGarden ? 192 : 128);
+    const rings=stoneGarden ? 64 : starter ? 48 : 36, tilesPerUnit=1.4;
     const positions = [], indices = [], uvs = [], normals = [];
     const inBrush = [];
     function topVertex(x,z) {
@@ -135,7 +145,8 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
     const rim = 1+(rings-1)*segments;
     const wall = positions.length/3;
     const repeats = Math.round(2*Math.PI*radius*tilesPerUnit);
-    const rows = restHeight ? 2 : sculpted ? 7 : 3;
+    const faceRows = sculpted ? 6 : 2;
+    const rows = restHeight ? 2 : faceRows+(gravelCrest ? 2 : 1);
     for (let i=0; i<=segments; i++) {
       const source = 3*(rim+i%segments);
       const x = positions[source], top = positions[source+1], z = positions[source+2];
@@ -150,16 +161,29 @@ export function createEditorSoil(scene, mounds, restHeight, earth, inclusions, l
         // Let the wall recede behind the two ranks of gravel. Keep the join
         // fixed when the player heaps soil up against the glass.
         const angle = 2*Math.PI*i/segments;
-        const gravelTop = .235+.018*Math.sin(5*angle)+.011*Math.cos(3*angle);
+        // Fines sink between crowns. A varying burial depth leaves some
+        // mineral faces exposed while others just break through the humus.
+        const infill=.50+.28*Math.sin(4*angle-.9)+.22*Math.sin(9*angle+1.2);
+        const gravelTop = gravelCrest
+          ? Math.max(.143,gravelCrest[i%segments]+.018-.055*infill)
+          : .235+.018*Math.sin(5*angle)+.011*Math.cos(3*angle);
         const join = sculpted ? Math.min(gravelTop,top-.005) : gravelTop;
         const u = repeats*i/segments;
-        for (let j=0;j<rows-1;j++) {
-          const t=j/(rows-2),y=top+(join-top)*t;
+        for (let j=0;j<faceRows;j++) {
+          const t=j/(faceRows-1),y=top+(join-top)*t;
           const r=sculpted ? 1-staghornFaceInset(x,y,z,t)/radius : 1;
           positions.push(x*r,y,z*r);
           uvs.push(u,y*tilesPerUnit);
         }
-        positions.push(x*.86,.066,z*.86);
+        if (gravelCrest) {
+          // Roll the soil back behind the front stones. The recessed toe
+          // stays visible in their gaps even at a low viewing angle.
+          const toe=.921+.045*infill;
+          positions.push(x*toe,join-.047,z*toe);
+          uvs.push(u,(join-.047)*tilesPerUnit);
+        }
+        const foot=gravelCrest ? .86+.029*infill : .86;
+        positions.push(x*foot,.066,z*foot);
         uvs.push(u,.066*tilesPerUnit);
       }
       if (i<segments && (inBrush[rim+i] || inBrush[rim+(i+1)%segments])) {

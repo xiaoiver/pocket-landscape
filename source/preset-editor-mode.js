@@ -35,7 +35,7 @@ export function installPresetEditorMode({scene, glass, shadows, loadPlantedModel
     const root = new TransformNode('Editable planting',scene);
     root.setEnabled(false);
     const originals = [];
-    let vessel = 'open',soilSurface=preset.restHeight,stopper=null;
+    let vessel = 'open',soilSurface=preset.restHeight,stopper=null,sealed=false;
     const editGlass = {
       addContents(meshes) {
         for (const mesh of meshes) mesh.setParent(root,true);
@@ -43,7 +43,7 @@ export function installPresetEditorMode({scene, glass, shadows, loadPlantedModel
       },
       removeContents:meshes => glass.removeContents?.(meshes),
       setSoilSurface(surface) { soilSurface=surface; if (editing) glass.setSoilSurface(surface); },
-      setStopper(mesh) { stopper=mesh; if (editing) glass.setStopper(mesh); },
+      setStopper(mesh,closed=false) { stopper=mesh; sealed=closed; if (editing) glass.setStopper(mesh,closed); },
       setVessel(type) { vessel=type; if (editing) glass.setVessel(type); },
     };
     function clone(mesh,unique=false) {
@@ -76,7 +76,7 @@ export function installPresetEditorMode({scene, glass, shadows, loadPlantedModel
         scene.physicsEnabled = value;
         glass.setVessel(value ? vessel : 'open');
         glass.setSoilSurface(value ? soilSurface : preset.restHeight);
-        glass.setStopper(value ? stopper : null);
+        glass.setStopper(value ? stopper : null,value && sealed);
         editor.setActive(value);
       };
     } catch (error) {

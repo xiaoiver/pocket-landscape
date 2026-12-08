@@ -1,4 +1,4 @@
-import {Matrix, Quaternion, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
+import {Matrix, Quaternion, Vector3, VertexBuffer} from '@babylonjs/core';
 import {createMossTuft} from './moss-cushions.js';
 import {plantedX} from './path-route.js';
 
@@ -54,10 +54,7 @@ function rockSurface(rocks) {
 
 // A shallow, uneven pad under the folded shoots closes the spaces between
 // rosettes in dense pockets. Both parts share one instanced draw.
-function addVelvetBase(mesh) {
-  const data=VertexData.ExtractFromMesh(mesh,true,true);
-  const pos=data.positions=Array.from(data.positions), colors=data.colors=Array.from(data.colors);
-  const indices=data.indices=Array.from(data.indices);
+function addVelvetBase(pos,colors,indices) {
   const first=pos.length/3, lobes=11;
   for (let r=0;r<3;r++) {
     for (let i=0;i<lobes;i++) {
@@ -70,15 +67,11 @@ function addVelvetBase(mesh) {
       else if (i>0 && i<lobes-1) indices.push(first,next,k);
     }
   }
-  data.normals=[];
-  VertexData.ComputeNormals(pos,indices,data.normals,{useRightHandedSystem:mesh.getScene().useRightHandedSystem});
-  data.applyToMesh(mesh);
 }
 
 export function createRockMoss(scene,windowRay) {
-  const mesh=createMossTuft(scene);
+  const mesh=createMossTuft(scene,addVelvetBase);
   mesh.name='Moss · sheltered rock feet';
-  addVelvetBase(mesh);
   const towardWindow=windowRay.scale(-1), horizontal=Math.hypot(towardWindow.x,towardWindow.z);
   const offsets=[2,4,7,10].map(n=>({
     dx:Math.round(n*towardWindow.x/horizontal),dz:Math.round(n*towardWindow.z/horizontal),

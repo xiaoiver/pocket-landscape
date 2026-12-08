@@ -1,8 +1,5 @@
 import {staghornMountFrame} from './staghorn-mount.js';
-import {prepareHandmadeSurface,prepareRockEngraving} from './handmade-surface.js';
 import {bindCelKey,prepareCelLeaf} from './cel-leaves.js';
-import {preparePapercut} from './papercut.js';
-import {prepareWatercolor} from './watercolor.js';
 import {Color3, MaterialPluginBase, PBRMaterial, RawTexture, Texture, Vector3, VertexBuffer} from '@babylonjs/core';
 
 // Retain the painted roughness variation but soften the small, sharp
@@ -68,8 +65,6 @@ export function prepareClay(material, lighting) {
   if (!(material instanceof PBRMaterial) || material.pluginManager?.getPlugin('Terracotta finish')) return;
   material.specularIntensity = .52;
   new ClayFinish(material, lighting);
-  prepareHandmadeSurface(material);
-  prepareWatercolor(material, 'animal');
 }
 
 // Both Fern 02 clumps share one cutout atlas. At 32:1 minification the
@@ -233,7 +228,6 @@ export function prepareFoliage(scene, meshes, {gradedFronds=false}={}) {
   const seen = new Set();
   let mask;
   for (const mesh of meshes) {
-    if (/^(Woodland outcrop|Weathered granite)/.test(mesh.name)) prepareRockEngraving(mesh);
     const fern = mesh.name.startsWith('Fern 02');
     if (fern) softenFern(mesh);
     const m = mesh.material;
@@ -242,15 +236,13 @@ export function prepareFoliage(scene, meshes, {gradedFronds=false}={}) {
     const name = mesh.name;
     const scan = name.startsWith('Pink Angel Fittonia');
     // The Tripo fronds have an atlas. Only the procedural plant has its
-    // midribs aligned with U=.5 for the blade masks and paper folds.
+    // midribs aligned with U=.5 for the blade masks.
     const atlasFern = name==='Giant staghorn fern';
     const staghorn = name==='Staghorn fern';
     const canopy = name.startsWith('Canopy ') || staghorn;
     const fittonia = scan || name.startsWith('Fittonia ·');
     const mossTips = name === 'Living moss · rosettes';
 
-    if (fittonia) prepareHandmadeSurface(m,scan ? 'scan' : 'blade');
-    else if (fern || atlasFern || canopy) prepareHandmadeSurface(m,canopy ? 'canopy' : 'fern');
     if (name.startsWith('Woodland outcrop')) m.roughness = .76;
     if (!(fern || atlasFern || canopy || fittonia || mossTips)) {
       // The closed props and the upward-facing ground use their exterior normals.
@@ -268,8 +260,6 @@ export function prepareFoliage(scene, meshes, {gradedFronds=false}={}) {
       velvet(m,.10);
       continue;
     }
-    preparePapercut(m,fern || atlasFern ? 'fern' : canopy ? 'canopy' : scan ? 'scan' : 'blade');
-    prepareWatercolor(m,canopy || (fittonia && !scan) ? 'blade' : 'specimen');
     prepareCelLeaf(m,fittonia,canopy || (fittonia && !scan));
     const tissue = m.subSurface;
     tissue.isTranslucencyEnabled = true;

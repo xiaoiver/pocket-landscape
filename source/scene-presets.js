@@ -6,12 +6,24 @@ export const defaultPreset='fern-path';
 
 // The carpet rooted here forms the broken bank left of the shoreline outcrop.
 const stoneGardenBank=[.63,-.12];
+const stoneGardenPatches=[
+  [-.92,-.30],[-.76,-.48],[-.55,-.64],[-.30,-.68],[-.05,-.69],[.16,-.68],[.40,-.66],[.59,-.49],
+  [-.97,-.07],[-.81,.12],[-.63,.24],[-.42,.18],[-.20,.05],[.05,-.12],[.29,-.30],[.47,-.32],
+  [-.82,.45],[-.62,.54],[-.43,.51],[-.24,.39],[-.05,.29],stoneGardenBank,[.83,-.04],
+  [.68,.63],[.45,.76],[.23,.77],
+].map(([x,z])=>[x,z,'carpet']).concat([
+  [-.82,.32,'cushion'],[-.13,-.26,'cushion'],[.19,-.45,'cushion'],[.81,-.29,'cushion'],[-.32,.57,'cushion'],
+]);
+// Restrict the treatment to authored brush strokes, including saved copies.
+const stoneGardenMoss={shore:stoneGardenBank,
+  forebank:stoneGardenPatches.filter(([x,z])=>x>=-.64 && x<=-.04 && z>=.05 && z<=.58),
+};
 
 // The original garden uses its authored GLB. Layout presets use the same
 // coordinates and rock-local attachments as an editor snapshot.
 export const scenePresets={
   [defaultPreset]:{name:['蕨间小径','Fern Path']},
-  'staghorn-garden':{name:['鹿角蕨石庭','Staghorn Rock Garden'],createLayout:staghornGarden,bankMoss:stoneGardenBank},
+  'staghorn-garden':{name:['鹿角蕨石庭','Staghorn Rock Garden'],createLayout:staghornGarden,moss:stoneGardenMoss},
   'pebble-slope':{name:['卵石坡','Pebble Slope'],createLayout:pebbleSlope},
 };
 
@@ -28,12 +40,6 @@ function staghornGarden() {
   // A point picked on the forward face of outcrop 04, after the rock
   // template has been centered. Both vectors travel with the rock.
   const mount={rock:1,point:[-.01990,.22365,.10329],normal:[.18868,.38958,.90146]};
-  const bank=[
-    [-.92,-.30],[-.76,-.48],[-.55,-.64],[-.30,-.68],[-.05,-.69],[.16,-.68],[.40,-.66],[.59,-.49],
-    [-.97,-.07],[-.81,.12],[-.63,.24],[-.42,.18],[-.20,.05],[.05,-.12],[.29,-.30],[.47,-.32],
-    [-.82,.45],[-.62,.54],[-.43,.51],[-.24,.39],[-.05,.29],stoneGardenBank,[.83,-.04],
-    [.68,.63],[.45,.76],[.23,.77],
-  ];
   const ground=(x,z)=>soilLevel(mounds,x,z)+blankDrainageLift;
   const pool=placePool(.29,.37,ground);
   // Flat pebbles mark two stretches of shoreline, leaving a gap at the front.
@@ -59,8 +65,7 @@ function staghornGarden() {
     rocks:[{id:1,scan:'04',x:-.39,z:-.22,yaw:.13},{id:2,scan:'06',x:.53,z:-.43,yaw:1.1},
       {id:3,scan:'03',x:-.62,z:.36,yaw:-.8},{id:4,scan:'05',x:.72,z:.12,yaw:-.35}],
     plants:[{kind:'staghorn',x:-.39,z:-.12,yaw:0,mount},{kind:'fernC',x:.40,z:-.59,yaw:1.7}],
-    patches:[...bank.map(([x,z])=>[x,z,'carpet']),[-.82,.32,'cushion'],[-.13,-.26,'cushion'],
-      [.19,-.45,'cushion'],[.81,-.29,'cushion'],[-.32,.57,'cushion']],
+    patches:stoneGardenPatches.map(patch=>[...patch]),
   };
 }
 

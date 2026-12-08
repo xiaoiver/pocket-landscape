@@ -22,6 +22,16 @@ export function staghornSoilRelief(x,z) {
     -.038*lip*(.50+deposit);
 }
 
+// Loose earth settles in broad, uneven heaps above the gravel. Leave a
+// shallow hollow at the front with room for the first planting or pool.
+export function starterSoilRelief(x,z) {
+  const back=Math.exp(-((x+.49)**2/.63+(z+.56)**2/.46));
+  const side=Math.exp(-((x-.86)**2/.33+(z-.20)**2/.72));
+  const deposit=field(2.2*x+5.8,2.6*z-1.3);
+  const clods=staghornSoilRelief(x,z);
+  return .064+.18*back+.091*side+.078*(deposit-.50)+.93*clods;
+}
+
 // The section stays inside the glass. Vary its depth between the surface
 // and the drainage layer, fading out at both joins.
 export function staghornFaceInset(x,y,z,t) {

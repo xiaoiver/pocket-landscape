@@ -1,6 +1,3 @@
-import {prepareHandmadeSurface} from './handmade-surface.js';
-import {preparePapercut} from './papercut.js';
-import {prepareWatercolor} from './watercolor.js';
 import {readModelBytes} from './embedded-model.js';
 import {defaultPreset,scenePresets} from './scene-presets.js';
 import {installPresetLibrary, presetKey} from './preset-library.js';
@@ -114,6 +111,8 @@ async function start(){
   setRoomFill('sun');
   const forceLightweight = query.get('glass') === 'lightweight' || matchMedia('(pointer: coarse)').matches;
   const layers = Object.fromEntries(['fog','drops','caustic'].map(name => [name,query.get(name) !== '0']));
+  const glassOptions={desk, sunlight:sun, forceLightweight, layers,
+    reducedMotion:matchMedia('(prefers-reduced-motion: reduce)')};
   let fittedRadius, glass;
   function resize() {
     engine.setHardwareScalingLevel(1/Math.min(window.devicePixelRatio||1,2));
@@ -158,7 +157,7 @@ async function start(){
     camera.alpha = homeAlpha;
     camera.beta = 1.02;
     camera.radius = fit();
-    glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],{forceLightweight,sunlight:sun,layers,morningDesk:stoneGarden ? desk : undefined});
+    glass = installGlass(scene,camera,hdr,[ground,...casement.meshes,...books.meshes,...lamp.meshes],glassOptions);
     await openPebbleEditor(scene,glass,shadows,loadPlantedModel,desk,{library,storageKey:key,kind,previewOnly:!editorMode});
     installRenderStyle(scene,camera,animalLighting,glass);
     engine.runRenderLoop(() => {glass.update();scene.render();});
@@ -174,7 +173,6 @@ async function start(){
     for (const mesh of meshes) {
       if (id.startsWith('animal-') || mesh.name.startsWith('Fox ·')) {
         prepareClay(mesh.material,animalLighting);
-        preparePapercut(mesh.material,id.startsWith('animal-') ? id.slice(7) : 'fox');
       }
     }
     return meshes;
@@ -226,12 +224,6 @@ async function start(){
   }
   const rosettes = base.find(mesh => mesh.name === 'Living moss · rosettes');
   const bank = base.find(mesh => mesh.name === 'Cushion moss · continuous bank');
-  prepareHandmadeSurface(earth?.material,'soil');
-  for (const mesh of [bank,rosettes]) {
-    prepareHandmadeSurface(mesh?.material,'moss');
-    prepareWatercolor(mesh?.material,'moss');
-    preparePapercut(mesh?.material,'moss');
-  }
   const shoots = prepareMossCushions(scene, bank, rosettes, {
     lightweight: forceLightweight, settled: drainage?.gravel.isEnabled(),
   });
@@ -248,9 +240,7 @@ async function start(){
   const mossBranchlets=!hasModelledMoss && !mossPad && installMossBranchlets(scene,
     base.filter(mesh=>mesh.name.startsWith('Cushion moss ')),
     pathStones,sun);
-  glass = installGlass(scene, camera, hdr, [ground, ...casement.meshes, ...books.meshes, ...lamp.meshes, ...base, ...specimens, ...(drainage ? [drainage.gravel] : []), ...(mossBranchlets ? [mossBranchlets] : []), ...(mossPad?.meshes ?? [])], {
-    forceLightweight, sunlight:sun, layers, animateDrops:!matchMedia('(prefers-reduced-motion: reduce)').matches,
-  });
+  glass = installGlass(scene, camera, hdr, [ground, ...casement.meshes, ...books.meshes, ...lamp.meshes, ...base, ...specimens, ...(drainage ? [drainage.gravel] : []), ...(mossBranchlets ? [mossBranchlets] : []), ...(mossPad?.meshes ?? [])], glassOptions);
   glass.setSoilSurface(restHeight);
   mist = createMossMist(scene, !glass.highQuality);
   mist.mesh.setEnabled(query.get('mist') !== '0');
@@ -261,21 +251,22 @@ async function start(){
   const fox = base.find(mesh => mesh.name.startsWith('Fox ·'));
   fox.computeWorldMatrix(true);
   const setLensEnabled = installDepthOfField(scene,camera,fox.getBoundingInfo().boundingBox.centerWorld);
-  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled,life);
+  const setStyleEditing=installRenderStyle(scene,camera,animalLighting,glass,setLensEnabled);
   engine.runRenderLoop(()=>{life.update();glass.update();scene.render();});
   await scene.whenReadyAsync();
   function setRoomFill(mode) {
     const morning=stoneGarden && mode==='sun', rain=mode==='rain', night=mode==='night';
     // A cool sky and weaker ground bounce leave depth between moss cushions
     // while the directional window light still catches their tips.
-    sky.intensity=night ? .19 : rain ? .25 : morning ? .60 : .78;
+    sky.intensity=night ? .19 : rain ? .42 : morning ? .60 : .78;
     if (night) sky.diffuse.set(.52,.65,1);
     else if (rain) sky.diffuse.set(.84,.92,.99);
     else if (morning) sky.diffuse.set(.91,.96,1);
     else sky.diffuse.setAll(1);
     if (morning) sky.groundColor.set(.43,.39,.32);
     else sky.groundColor.set(.59,.53,.43);
-    scene.environmentIntensity=night ? .11 : rain ? .115 : morning ? .36 : .42;
+    scene.environmentIntensity=night ? .11 : rain ? .21 : morning ? .36 : .42;
+    sunShadows.contactHardeningLightSizeUVRatio=rain ? .26 : .075;
     sunShadows.setDarkness(rain ? .74 : morning ? .25 : .33);
   }
   function setLighting(mode) {
@@ -296,7 +287,7 @@ async function start(){
     document.body.classList.toggle('rainy', raining);
     ground.material=night ? nightDesk : floorMat;
     floorMat.diffuseColor.setAll(raining ? 1 : .66);
-    glass.setLayer?.('caustic', mode==='sun' && layers.caustic);
+    glass.setLayer?.('caustic', !raining && layers.caustic);
     ctx.putImageData(mode==='sun' ? img : overcastDesk,0,0);
     texture.update();
   }

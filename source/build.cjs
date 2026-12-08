@@ -43,7 +43,6 @@ async function buildViewer() {
   const content = ['<!-- irma-book binding geometry\n'+bookLicense+'-->', '<!-- @babylonjs/havok\n' + havokLicense + '-->', embeddedData('studio-data', studio),
     embeddedData('havok-wasm',fs.readFileSync(havokWasm)),
     embeddedData('moss-bed',figurine('moss-bed','jpg')),
-    (online ? webChunk : embeddedData)('pink-angel-veins',fs.readFileSync(path.join(__dirname,'assets/specimens/pink-angel-veins.png')),'png'),
     embeddedData('window-view', fs.readFileSync(path.join(__dirname, 'assets/window-morning.jpg'))),
     embeddedData('window-detail', fs.readFileSync(path.join(__dirname, 'assets/window-refraction.jpg'))),
     embeddedData('drop-atlas', fs.readFileSync(path.join(__dirname, 'assets/window-drop-atlas.png'))),

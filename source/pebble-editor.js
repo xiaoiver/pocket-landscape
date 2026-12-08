@@ -22,7 +22,7 @@ import {createProceduralPebble,gravelPathName,pebbleSeed} from './procedural-peb
 import {preparePebbleMaterial} from './pebble-material.js';
 import {seatStaghornStones} from './staghorn-soil-relief.js';
 import {ShorePebbles,StaghornLoam} from './staghorn-loam.js';
-import {createDrainageGravel} from './drainage.js';
+import {createDrainageGravel,useDrainageMinerals} from './drainage.js';
 import {blankDrainageLift, createEditorSoil, createSoilCollider} from './editor-soil.js';
 import {createLooseSoil} from './loose-soil.js';
 import {createDeskSoil} from './desk-soil.js';
@@ -54,8 +54,14 @@ function readLayout(storageKey,kind) {
       const stones=(Array.isArray(saved.stones) ? saved.stones : []).filter(s => tuple(s?.p,3) && Math.hypot(s.p[0],s.p[2])<1.38 &&
           s.p[1]>0 && s.p[1]<(saved.drainage ? 2+blankDrainageLift : 2) && tuple(s.q,4) && tuple(s.r,3) && s.r.every(n=>n>=.004 && n<=.1) &&
           (Number.isSafeInteger(s.seed) || (Number.isInteger(s.t) && s.t>=0 && s.t<legacyPebbleTones)));
+      // Keep the original ground under established layouts. An empty jar
+      // that was only opened, renamed or fitted with a different lid can use the new bed.
+      const pool=readPool(saved.pool);
+      const hasPlanting=[saved.stones,saved.plants,saved.rocks,saved.animals,saved.mounds,saved.patches,saved.looseSoil?.marks]
+        .some(items=>Array.isArray(items) && items.length>0) || Boolean(pool);
       return {
-        pool:readPool(saved.pool),drainage:saved.drainage,soilRelief:saved.soilRelief===true, name:saved.name, route:readRoute(saved.route), looseSoil:saved.looseSoil, lamp:saved.lamp, books:saved.books, rocks:saved.rocks, edits:saved.edits, animals:saved.animals, erasedMoss:saved.erasedMoss,
+        starterBed:!kind && (saved.starterBed===true || !hasPlanting),
+        pool,drainage:saved.drainage,soilRelief:saved.soilRelief===true, name:saved.name, route:readRoute(saved.route), looseSoil:saved.looseSoil, lamp:saved.lamp, books:saved.books, rocks:saved.rocks, edits:saved.edits, animals:saved.animals, erasedMoss:saved.erasedMoss,
         vessel:Object.hasOwn(vesselWalls,saved.vessel) ? saved.vessel : 'open', sealed:saved.sealed === true,
         plants:readPlants(saved.plants), mounds:readMounds(saved.mounds,maxMounds), patches:readMossPatches(saved.patches,maxPatches),
         stones:kind==='staghorn-garden' ? upgradeShoreStones(stones) : stones,
@@ -63,7 +69,7 @@ function readLayout(storageKey,kind) {
     }
   } catch { /* Storage may be unavailable when browsing a local file. */ }
   const blank = {vessel:'open',sealed:false,mounds:[],patches:[],plants:[],stones:[]};
-  if (!kind) return blank;
+  if (!kind) return {...blank,starterBed:true};
   const template=scenePresets[kind];
   return {...blank,drainage:true,name:wording(...template.name),...template.createLayout?.()};
 }
@@ -104,19 +110,21 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     bankBody = bank.getTotalIndices() ? createSoilCollider(bank) : null;
     groundHeight = samplePresetGround(preset.grounds);
   }
-  const inclusions = preset?.fragmentMaterial && createSoilInclusions(scene,preset.fragmentMaterial);
+  const inclusions = (preset?.fragmentMaterial || layout.starterBed)
+    ? createSoilInclusions(scene,preset?.fragmentMaterial,layout.starterBed) : null;
   const loose=createLooseSoil();
   loose.restore(layout.looseSoil);
   let pool=layout.pool ?? null;
-  const soil = createEditorSoil(scene,mounds,preset && ((x,z) => groundHeight(x,z)),preset?.grounds[0],inclusions,loose,()=>pool,sculpted);
+  const drainage=!preset ? createDrainageGravel(scene,undefined,layout.starterBed) : null;
+  const terrain=layout.starterBed ? 'starter' : kind;
+  const soil = createEditorSoil(scene,mounds,preset && ((x,z) => groundHeight(x,z)),preset?.grounds[0],inclusions,loose,()=>pool,terrain,drainage?.crest);
   const deskSoil=createDeskSoil(scene,glass,shadows,soil.mesh.material,loose.spilled);
   if (inclusions) {
     glass.addContents?.([inclusions.mesh]);
     shadows.addShadowCaster(inclusions.mesh);
   }
   if (!preset) {
-    const {mesh:gravel} = createDrainageGravel(scene);
-    preparePebbleMaterial(gravel.material);
+    const gravel=drainage.mesh;
     shadows.addShadowCaster(gravel);
     glass.addContents?.([gravel]);
     // Legacy blank layouts stored pebble poses in world coordinates.
@@ -137,16 +145,16 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     }
   }
 
-  const moss = createEditorMoss(scene,patches,heightAt,originalMoss && {...originalMoss,edited:()=>Boolean(route)},scenePresets[kind]?.bankMoss);
+  const moss = createEditorMoss(scene,patches,heightAt,originalMoss && {...originalMoss,edited:()=>Boolean(route)},scenePresets[kind]?.moss);
   glass.addContents?.([soil.mesh,...moss.meshes]);
   for (const mesh of moss.meshes) shadows.addShadowCaster(mesh);
   shadows.addShadowCaster(soil.mesh);
   const vessel = createEditorVessel(scene,glass,shadows,layout.vessel,layout.sealed,lamp,books);
-  const water=createShallowPool(scene,glass,desk,heightAt);
-  const bankSoil=sculpted ? new StaghornLoam(soil.mesh.material,heightAt) : null;
+  const water=createShallowPool(scene,glass,desk,heightAt,layout.starterBed ? glass.innerRadiusAt : null);
+  const bankSoil=(sculpted || layout.starterBed) ? new StaghornLoam(soil.mesh.material,heightAt,layout.starterBed) : null;
   function refreshWater() {
     const limit=pool && Math.min(1.31,glassInnerRadiusAt(pool.level,vesselWalls[vessel.type])-.012);
-    water.rebuild(pool,limit,bankSoil?.moisture);
+    water.rebuild(pool,limit,bankSoil?.moisture,bankSoil?.seepage);
     bankSoil?.setPool(pool);
   }
   refreshWater();
@@ -161,6 +169,20 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
   ]);
   const gravelSource=!preset && base.find(mesh=>mesh.name===gravelPathName);
   const pebbleMaterial=preset?.pathMesh.material ?? gravelSource?.material;
+  if (water.refraction) {
+    for (const mesh of grounds) water.refraction.attach(mesh.material);
+    water.refraction.attach(pebbleMaterial);
+    water.refraction.attach(inclusions?.mesh.material);
+    for (const mesh of base) if (rockModelNames.includes(mesh.name)) water.refraction.attach(mesh.material);
+  }
+  if (drainage) {
+    if (layout.starterBed) useDrainageMinerals(drainage.mesh.material,pebbleMaterial);
+    preparePebbleMaterial(drainage.mesh.material);
+    if (layout.starterBed) {
+      new ShorePebbles(drainage.mesh.material,bankSoil,true);
+      new ShorePebbles(inclusions.mesh.material,bankSoil,true);
+    }
+  }
   if (gravelSource) {
     preparePebbleMaterial(pebbleMaterial);
     if (bankSoil) new ShorePebbles(pebbleMaterial,bankSoil);
@@ -333,7 +355,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
       p:mesh.position.asArray(),q:mesh.rotationQuaternion.asArray(),r:s.r,seed:s.seed,support:keys.get(s.support),
       ...(withMotion && !s.support ? {velocity:s.physics.body.getLinearVelocity().asArray(),spin:s.physics.body.getAngularVelocity().asArray()} : {}),
     }));
-    return {pool,soilRelief:sculpted || undefined,drainage:preset ? undefined : true,name:layout.name,route,looseSoil:loose.serialize(),lamp:lampPosition,books:bookPosition,rocks:[...rocks.placed.values()],erasedMoss:originalMoss?.serialize(),animals:[...animals.placed.values()],edits:authored?.serialize(),vessel:vessel.type,sealed:vessel.sealed,mounds,patches,plants:[...plants.planted.values()],stones:pieces};
+    return {pool,starterBed:layout.starterBed || undefined,soilRelief:sculpted || undefined,drainage:preset ? undefined : true,name:layout.name,route,looseSoil:loose.serialize(),lamp:lampPosition,books:bookPosition,rocks:[...rocks.placed.values()],erasedMoss:originalMoss?.serialize(),animals:[...animals.placed.values()],edits:authored?.serialize(),vessel:vessel.type,sealed:vessel.sealed,mounds,patches,plants:[...plants.planted.values()],stones:pieces};
   }
   let deleted = false;
   library.setEditor({
@@ -553,6 +575,13 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     const center = plants.planted.get(selected.mesh)?.mount ? selected.mesh.getBoundingInfo().boundingBox.centerWorld :
       new Vector3(x,selected.deskProp ? (selected.deskProp===books ? books.height : .115) : heightAt(x,z)+.02,z);
     const engine=scene.getEngine(), camera=scene.activeCamera;
+    if (stones.has(selected.mesh) && water.refraction) {
+      const lift=water.refraction.apparentLift(selected.mesh.position,camera.globalPosition);
+      if (lift>0) {
+        center.copyFrom(selected.mesh.position);
+        center.y+=lift;
+      }
+    }
     const view=camera.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight());
     const screen=Vector3.Project(center,Matrix.IdentityReadOnly,scene.getTransformMatrix(),view);
     const rect=canvas.getBoundingClientRect();
@@ -592,9 +621,13 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     });
     commit(before);
   },finishPath);
+  function pickGround(x,y,accept) {
+    const hit=scene.pick(x,y,accept);
+    return water.refraction?.pickThrough(hit,accept) ?? hit;
+  }
   const cancelPour = installPebblePour(scene,canvas,{
     enabled:() => active && tool==='pebbles',
-    pick:(x,y) => scene.pick(x,y,m => m.isEnabled() && (grounds.has(m) || stones.has(m)))?.pickedPoint,
+    pick:(x,y) => pickGround(x,y,m => m.isEnabled() && (grounds.has(m) || stones.has(m)))?.pickedPoint,
     release:pour,
   });
   const hint=document.getElementById('pour-hint');
@@ -902,7 +935,7 @@ export async function openPebbleEditor(scene, glass, shadows, loadPlantedModel, 
     const objects = tool === 'erase' || (tool === 'move' && !selected);
     const planting = tool === 'water' || tool === 'moss' || tool === 'cushion' || tool === 'rock' || isPlantTool(tool) || tool === 'animal';
     const mounting=placingStaghorn();
-    const hit = scene.pick(scene.pointerX,scene.pointerY,m => m.isEnabled() && (
+    const hit = pickGround(scene.pointerX,scene.pointerY,m => m.isEnabled() && (
       grounds.has(m) || (mounting && rocks.surfaceId(m)!==undefined) || (tool==='erase' && (m===deskSoil.mesh || m===moss.bed || m===water.mesh)) || (tool==='move' && !selected && (lamp.meshes.includes(m) || books.meshes.includes(m))) || (tool==='erase' && originalMoss?.layers.includes(m)) || (!planting && !selected && stones.has(m)) ||
       (objects && (rocks.placed.has(m) || animals.placed.has(m) || (m.isPickable && plants.planted.has(m)) || authored?.pickable(m)))
     ));

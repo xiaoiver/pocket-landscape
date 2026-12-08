@@ -1,5 +1,7 @@
+import {dewBedSamples,innerCondensation,sampleDewBed} from './glass-condensation.js';
 import {createTabletopCaustic} from './tabletop-caustic.js';
 import {casementProjection,bindCasement} from './casement-reflection.js';
+import {diffuserReflection,bindDiffuser} from './desk-lamp.js';
 import {bowlWall,bowlEnvelope,tiltBowlMesh} from './slant-bowl.js';
 import {bindCelKey} from './cel-leaves.js';
 import {
@@ -15,7 +17,9 @@ attribute vec3 normal;
 attribute vec4 color;
 varying float baseOpacity;
 #endif
-#ifdef OPTICAL_WALL
+#ifdef DEW_WALL
+uniform float dewBed[${dewBedSamples}];
+varying float bedHeight;
 attribute vec2 uv2;
 varying vec2 section;
 #endif
@@ -27,8 +31,11 @@ void main() {
 #ifdef CLEAR_BASE
   baseOpacity=color.a;
 #endif
-#ifdef OPTICAL_WALL
+#ifdef DEW_WALL
   section=uv2;
+  float col=fract(atan(position.x,position.z)/6.2831853+1.)*${dewBedSamples}.;
+  float i=floor(col);
+  bedHeight=mix(dewBed[int(i)],dewBed[int(mod(i+1.,${dewBedSamples}.))],fract(col));
 #endif
   p = (world * vec4(position, 1.)).xyz;
   n = normalize(mat3(world) * normal);
@@ -53,17 +60,26 @@ vec2 glassStudio(vec3 r) {
 // camera ray into a pane picks up this daylight; the sash breaks the strip.
 const lipWindow = `
 ${casementProjection}
+${diffuserReflection}
 uniform float morningLight;
+uniform float overcastLight;
+vec3 windowColor(){return mix(vec3(1.,.99,.93),vec3(.83,.91,1.),overcastLight);}
 float lipReflection(vec3 point,vec3 ray,float grazing) {
   vec2 uv;
-  float pane=projectCasement(casementPoint(point),ray,uv);
-  return morningLight*pane*(.26+.56*grazing);
+  float pane=projectCasement(casementPoint(point),ray,uv,overcastLight*.42);
+  return pane*(morningLight*(.26+.56*grazing)+overcastLight*(.22+.47*grazing)*mix(.60,1.,clamp(uv.y,0.,1.)));
 }
 vec3 lipTint(float pane,float grazing) {
   // Green absorption is easiest to see looking along the rolled glass.
   return mix(vec3(1.),vec3(.71,.86,.80),morningLight*(1.-pane)*(.16+.76*grazing));
 }`;
-const lipUniforms=['windowInverse','opening','stileWidth','morningLight'];
+const lipUniforms=['windowInverse','opening','stileWidth','morningLight','overcastLight','diffuser','diffuserAxis'];
+function bindGlassLight(effect,desk) {
+  bindCasement(effect,desk.casement.reflection);
+  effect.setFloat('morningLight',desk.weather==='sun' ? 1 : 0);
+  effect.setFloat('overcastLight',desk.weather==='rain' ? 1 : 0);
+  bindDiffuser(effect,desk);
+}
 
 const FS = `
 precision highp float;
@@ -78,9 +94,16 @@ varying float baseOpacity;
 #ifdef HDR_WALL
 uniform samplerCube reflection;
 #endif
+#ifdef DEW_WALL
+varying vec2 section;
+varying float bedHeight;
+uniform float dropsOn;
+uniform float fogOn;
+float hash(float n) { return fract(sin(n*127.1 + 7.2)*43758.5453); }
+${innerCondensation}
+#endif
 #ifdef OPTICAL_WALL
 uniform sampler2D contents;
-varying vec2 section;
 #ifdef CONTENTS_DEPTH
 uniform sampler2D contentsDepth;
 uniform vec2 depthProjection;
@@ -90,27 +113,23 @@ uniform vec2 screenSize;
 uniform vec2 viewScale;
 uniform float opticalScale;
 uniform float absorptionScale;
-uniform float fogOn;
-uniform float dropsOn;
-uniform float dropTime;
-float hash(float n) { return fract(sin(n*127.1 + 7.2)*43758.5453); }
-float dropShape(float a, float y, out vec2 offset) {
-  // Wrapped cylindrical cells: the pattern meets cleanly at the Lathe seam.
-  float ua = fract(a / 6.28318530718 + .5)*23.;
-  float id = floor(ua);
-  float h = hash(id);
-  float drifts = step(.73,hash(id+19.));
-  float travel = fract(hash(id+9.) - dropTime*(.012+.014*h));
-  float height = mix(.53+.78*hash(id+9.), .52+.79*travel, drifts);
-  vec2 field = vec2((fract(ua) - (.22+.56*h))*.36, y-height);
-  float fade = mix(1.,smoothstep(0.,.09,travel)*(1.-smoothstep(.91,1.,travel)),drifts);
-  float isOn = step(.46, hash(id + 14.)) * smoothstep(.3,.52,y)*fade;
-  vec2 drop = field / vec2(.012+.012*h,.020+.032*h);
-  float profile = 1. - smoothstep(.63, 1.1, length(drop));
-  float trail = (1.-smoothstep(.014,.030,abs(field.x))) *
-    smoothstep(.005,.032,field.y) * (1.-smoothstep(.032,.16,field.y));
-  offset = clamp(drop, vec2(-1.), vec2(1.))*profile;
-  return isOn*max(profile,.17*drifts*trail);
+#endif
+#ifdef WINDOW_WALL
+// Water beads cling in irregular rows on the outside of the curved wall.
+float rainBead(float angle,float height,float radius,out vec2 slope) {
+  vec2 cell=vec2(fract(angle/6.2831853+.5)*46.,height*4.3);
+  vec2 id=floor(cell);
+  float seed=id.x+47.*id.y;
+  float size=hash(seed+54.);
+  vec2 center=.28+.44*vec2(hash(seed+1.),hash(seed+47.));
+  vec2 local=(fract(cell)-center)*vec2(6.2831853*radius/46.,1./4.3);
+  vec2 shape=local/vec2(.012+.021*size,.017+.039*size);
+  shape.x*=1.+.22*max(0.,shape.y);
+  shape.x+=.11*shape.y*(hash(seed+6.)-.5);
+  float r2=dot(shape,shape);
+  float coverage=(1.-smoothstep(.70,1.05,r2))*smoothstep(.32,.58,hash(seed+11.));
+  slope=shape;
+  return coverage;
 }
 #endif
 ${studioCards}
@@ -126,8 +145,13 @@ void main() {
   float h = smoothstep(.07,.18,p.y);
   float b = cards.x*h;
   float edgeLight=edge;
+#if defined(WINDOW_WALL) && !defined(HDR_WALL)
+  // The real window and lamp are evaluated below. A second studio panel
+  // would leave a stationary white stripe even after moving the lamp.
+  b=0.;
+#endif
 #ifdef WINDOW_LIP
-  b*=1.-.55*morningLight;
+  b*=1.-.55*morningLight-.72*overcastLight;
   edgeLight*=1.-.45*morningLight;
 #endif
   vec3 c = mix(vec3(.48,.55,.50),vec3(1.,.995,.96),max(b,clamp(r.y*1.2+.2,0.,1.)*edgeLight));
@@ -145,25 +169,110 @@ void main() {
 #endif
 #ifdef WINDOW_LIP
   float pane=lipReflection(p,r,f);
-  c=mix(c*lipTint(pane,f),vec3(1.,.99,.93),pane);
+  c=mix(c*lipTint(pane,f),windowColor(),pane);
   opacity+=(1.-opacity)*pane;
 #endif
 #ifdef WINDOW_WALL
   float pane=lipReflection(p,r,f)*(.13+.38*f);
-  c=mix(c,vec3(1.,.985,.92),pane);
+  c=mix(c,windowColor(),pane);
   opacity+=(1.-opacity)*pane;
 #endif
 #ifdef CLEAR_BASE
   opacity*=baseOpacity;
 #endif
   c *= reflectedLight;
+#if defined(WINDOW_LIP) || defined(WINDOW_WALL)
+  float lampGlint=lampReflection(p,r)*(.24+.65*f);
+  c=mix(c,vec3(1.,.83,.58),lampGlint);
+  opacity+=(1.-opacity)*lampGlint;
+#endif
+#if defined(WINDOW_WALL) && !defined(HDR_WALL)
+  // The reflection on the far wall reaches the eye through the front wall.
+  opacity*=mix(.46,1.,smoothstep(-.12,.02,dot(N,V)));
+#endif
+#ifdef DEW_WALL
+  float azimuth=atan(p.x,p.z);
+  vec3 tangent=vec3(cos(azimuth),0.,-sin(azimuth));
+  float bead=0.,beadGlint=0.;
+  vec3 wetNormal=N;
+  // Locate the inner interface along the ray through the glass. At grazing
+  // angles the inner dew separates visibly from reflections on the outer wall.
+  vec3 throughGlass=refract(-V,N,1./1.46);
+  vec3 innerPoint=p+throughGlass*(section.x/max(.2,-dot(throughGlass,N)));
+  float innerAngle=atan(innerPoint.x,innerPoint.z);
+  float damp=dampPatch(innerAngle,innerPoint.y,innerPoint.y-bedHeight,section.y);
+  float dew=0.,dewCoat=0.;
+  vec3 swept=vec3(0.);
+  vec3 dewColor=vec3(0.),dewNormal=N;
+  if (dot(N,V)>.025 && damp*dropsOn>.015) {
+    vec2 at=vec2(innerAngle/6.2831853+.5,innerPoint.y);
+    float rad=length(innerPoint.xz),verticalScale=1./max(.4,length(N.xz));
+    float pixel=dewPixelAngle/(gl_FragCoord.w*max(.22,dot(N,V)));
+    vec2 bigSlope,fineSlope,bigOffset,fineOffset;
+    float big=dewCaps(at,rad,verticalScale,63.,8.3,231.,damp,pixel,bigSlope,bigOffset);
+    float fine=dewCaps(at,rad,verticalScale,127.,16.1,1781.,damp*damp,pixel,fineSlope,fineOffset);
+    vec2 slideSlope;
+    float slide=slidingDew(at,innerPoint.y-bedHeight,rad,verticalScale,pixel,bigOffset,fineOffset,slideSlope,swept);
+    float wet=smoothstep(.045,.39,damp);
+    swept*=wet;
+    big*=1.-swept.y;
+    fine*=1.-swept.z;
+    slide*=wet;
+    float still=max(big,fine);
+    dew=max(slide,still);
+    if (dew>.001) {
+      vec2 slope=slide>=still ? slideSlope : (big>=fine ? bigSlope : fineSlope);
+      vec3 along=vec3(cos(innerAngle),0.,-sin(innerAngle));
+      vec3 up=normalize(cross(N,along));
+      // The cap bulges into the air inside the terrarium.
+      dewNormal=normalize(N-(along*slope.x+up*slope.y)*.93/sqrt(max(.09,1.-dot(slope,slope))));
+      vec3 ray=reflect(-V,dewNormal);
+      float grazing=pow(1.-clamp(dot(dewNormal,V),0.,1.),3.);
+      float sky=smoothstep(-.31,.66,ray.y);
+      dewColor=reflectedLight*mix(vec3(.055,.074,.058),vec3(.72,.80,.78),sky);
+      dewCoat=dew*(.075+.42*grazing+.12*(1.-sky));
+#ifdef WINDOW_WALL
+      float pane=lipReflection(innerPoint,ray,grazing);
+      float lamp=lampReflection(innerPoint,ray);
+      dewColor=mix(mix(dewColor,windowColor(),pane),vec3(1.,.83,.58),lamp);
+      dewCoat+=dew*(.64*pane+.69*lamp);
+#endif
+      dewCoat=min(.87,dewCoat);
+    }
+  }
+  float mist=.40*fogOn*damp*damp*(1.-dew)*(1.-.90*swept.x)*smoothstep(.025,.22,dot(N,V));
+#endif
+#ifdef WINDOW_WALL
+  // The inexpensive wall is two-sided. Only shade beads on the near face.
+  if (overcastLight*dropsOn>.5 && dot(N,V)>.01) {
+    vec2 slope;
+    bead=rainBead(azimuth,p.y,length(p.xz),slope);
+    if (bead>.001) {
+      vec3 up=normalize(cross(N,tangent));
+      float cap=sqrt(max(.12,1.-dot(slope,slope)));
+      wetNormal=normalize(N+(.80/cap)*(tangent*slope.x+up*slope.y));
+      float grazing=pow(1.-clamp(dot(wetNormal,V),0.,1.),3.);
+      float reflectedPane=lipReflection(p,reflect(-V,wetNormal),grazing);
+      beadGlint=bead*reflectedPane*(.12+.88*grazing);
+#ifndef OPTICAL_WALL
+      // Reflect the cloudy sky and the darker desk in the bead without
+      // capturing the background on mobile. The centre stays transparent.
+      float sky=smoothstep(-.35,.55,reflect(-V,wetNormal).y);
+      float coat=bead*(.018+.18*grazing)+.65*beadGlint;
+      vec3 reflectionColor=mix(vec3(.10,.13,.16),windowColor(),max(sky,reflectedPane));
+      float alpha=coat+opacity*(1.-coat);
+      c=(reflectionColor*coat+c*opacity*(1.-coat))/max(alpha,.001);
+      opacity=alpha;
+#endif
+    }
+  }
+#endif
 #ifdef OPTICAL_WALL
-  float y=section.y;
   float incidence=clamp(dot(N,V),0.,1.);
   float gauge=section.x*opticalScale;
   vec2 uv=gl_FragCoord.xy/screenSize;
   vec2 limit=2./screenSize;
-  vec3 direction=refract(-V,N,1./1.46);
+  vec3 direction=throughGlass;
   float path=gauge/max(.2,-dot(direction,N));
   // Estimate the exit normal by moving along the local curved wall. A
   // straight pane nearly cancels its initial bend at the second interface.
@@ -186,21 +295,37 @@ void main() {
   vec3 endPoint=exitPoint+exitRay*(behind/max(.15,-exitRay.z));
   vec2 bend=.5*viewScale*(endPoint.xy/max(.05,-endPoint.z)-start.xy/max(.05,-start.z));
   bend*=min(1.,.035/max(length(bend),.00001));
-  float azimuth = atan(p.x,p.z);
-  vec2 dropNormal = vec2(0.);
-  float drop = 0.;
-  if (dropsOn > .5) drop = dropShape(azimuth,p.y,dropNormal);
-  // Thin condensation concentrated at the top; smooth low-frequency world-space ripples.
-  float mist = 0.;
-  if (fogOn > .5) {
-    float mottling = .48 + .30*sin(9.*azimuth+2.7*p.y) + .15*sin(15.*azimuth-9.*p.y);
-    mist = smoothstep(.76,.97,y)*(1.-smoothstep(.982,1.,y))*smoothstep(.25,.85,mottling);
+  if (dew>.001) {
+    // Follow the ray out of the water cap for a short distance, capped by
+    // the captured depth so beads touching foliage barely displace it.
+    vec3 inDew=refract(direction,exitNormal,1.46/1.333);
+    vec3 outDew=refract(inDew,dewNormal,1.333);
+    vec3 rayView=(view*vec4(outDew,0.)).xyz;
+    vec2 deflection=rayView.xy/max(.22,-rayView.z)-exitRay.xy/max(.22,-exitRay.z);
+    vec2 shift=.5*viewScale*deflection*min(behind,.095)/max(.8,-start.z);
+    // Fade the screen-space lens at the water-to-air critical angle.
+    float escapes=smoothstep(.662,.78,-dot(inDew,dewNormal));
+    bend+=dew*escapes*shift*min(1.,.014/max(.0001,length(shift)));
   }
-  vec3 tangent = vec3(cos(azimuth),0.,-sin(azimuth));
-  vec3 lens = tangent*dropNormal.x+vec3(0.,dropNormal.y,0.);
-  vec2 dropBend = (view*vec4(lens,0.)).xy*viewScale*.004/max(.8,-start.z);
-  vec2 sampleUV = clamp(uv+bend+dropBend*drop,limit,1.-limit);
+  vec2 dryUV=clamp(uv+bend,limit,1.-limit);
+  if (bead>.001) {
+    vec3 inWater=refract(-V,wetNormal,1./1.333);
+    vec3 outWater=refract(inWater,N,1.333);
+    vec3 rayView=(view*vec4(outWater,0.)).xyz;
+    float focus=min(behind,.75);
+    vec3 receiver=exitPoint+rayView*(focus/max(.2,-rayView.z));
+    vec2 shift=.5*viewScale*(receiver.xy/max(.05,-receiver.z)-start.xy/max(.05,-start.z));
+    bend+=bead*shift*min(1.,.035/max(.0001,length(shift)))*step(.1,dot(outWater,outWater));
+  }
+  vec2 sampleUV = clamp(uv+bend,limit,1.-limit);
   vec3 transmitted = max(texture2D(contents,sampleUV).rgb,vec3(0.));
+  float beadContrast=0.;
+  if (bead>.001) {
+    // A bead over featureless sky stays clear. Reveal the captured lens
+    // primarily where it actually shifts a leaf edge or the window frame.
+    vec3 delta=pow(transmitted,vec3(1./2.2))-pow(max(texture2D(contents,dryUV).rgb,vec3(0.)),vec3(1./2.2));
+    beadContrast=smoothstep(.012,.12,max(abs(delta.r),max(abs(delta.g),abs(delta.b))));
+  }
   if (mist > .01) {
     vec2 spread = vec2(.0032,.002) * mist;
     transmitted = .5*transmitted + .25*max(texture2D(contents,clamp(sampleUV+spread,limit,1.-limit)).rgb,vec3(0.)) +
@@ -211,17 +336,25 @@ void main() {
   transmitted *= exp(-vec3(1.10,.21,.68)*path*absorptionScale);
   transmitted = pow(transmitted,vec3(1./2.2));
   float f5 = pow(1.-incidence,5.);
-  float glint = drop*max(0.,-dropNormal.y)*.22;
   vec3 glass = mix(transmitted,c,max(tir,.035+.55*f5+.18*b));
-  glass = mix(glass,reflectedLight*vec3(.90,.94,.89),.27*mist+glint);
+  glass = mix(glass,reflectedLight*vec3(.90,.94,.89),.27*mist+.44*beadGlint);
   float valid = smoothstep(.001,.024,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
-  float optical = clamp(.09+.56*smoothstep(.24,.98,1.-incidence)+.18*mist+.26*drop,.0,.94)*valid;
+  float optical = clamp(.09+.56*smoothstep(.24,.98,1.-incidence)+.18*mist+.53*dew+bead*(.045+.68*beadContrast)+.25*beadGlint,.0,.94)*valid;
   // Combine transmitted contents and Fresnel reflections in a single draw.
   float combined = optical + opacity*(1.-optical);
-  gl_FragColor = vec4((glass*optical+c*opacity*(1.-optical))/max(combined,.001),combined);
-#else
-  gl_FragColor = vec4(c, opacity);
+  c=(glass*optical+c*opacity*(1.-optical))/max(combined,.001);
+  opacity=combined;
+#elif defined(DEW_WALL)
+  float veil=.11*mist;
+  c=(reflectedLight*vec3(.85,.90,.86)*veil+c*opacity*(1.-veil))/max(.001,veil+opacity*(1.-veil));
+  opacity=veil+opacity*(1.-veil);
 #endif
+#ifdef DEW_WALL
+  float wetAlpha=dewCoat+opacity*(1.-dewCoat);
+  c=(dewColor*dewCoat+c*opacity*(1.-dewCoat))/max(.001,wetAlpha);
+  opacity=wetAlpha;
+#endif
+  gl_FragColor=vec4(c,opacity);
 }`;
 
 const WALL = [[1.315,.08],[1.34,.12],[1.351,.24],[1.367,1.39],[1.366,1.43]];
@@ -288,17 +421,18 @@ function profile(scene, name, shape, alphaIndex, collision=false) {
   return mesh;
 }
 
-function overlay(scene, name, edge, {hdr, optics, morningDesk, clearBase=false}={}) {
+function overlay(scene, name, edge, {hdr, optics, desk, clearBase=false, dewWall=false}={}) {
   const defines=[];
+  if (dewWall) defines.push('#define DEW_WALL');
   if (clearBase) defines.push('#define CLEAR_BASE');
   if (hdr) defines.push('#define HDR_WALL');
   if (optics) defines.push('#define OPTICAL_WALL');
   if (optics?.depth) defines.push('#define CONTENTS_DEPTH');
-  if (morningDesk) defines.push(edge ? '#define WINDOW_LIP' : '#define WINDOW_WALL');
+  if (desk) defines.push(edge ? '#define WINDOW_LIP' : '#define WINDOW_WALL');
   const m = new ShaderMaterial(name, scene, {vertexSource:VS, fragmentSource:FS}, {
-    attributes:['position','normal',...(optics ? ['uv2'] : []),...(clearBase ? ['color'] : [])],
-    uniforms:['world','worldViewProjection','eye','edge','reflectedLight', ...(morningDesk ? lipUniforms : []), ...(optics ? [
-      'view','screenSize','viewScale','depthProjection','opticalScale','absorptionScale','fogOn','dropsOn','dropTime',
+    attributes:['position','normal',...(dewWall ? ['uv2'] : []),...(clearBase ? ['color'] : [])],
+    uniforms:['world','worldViewProjection','eye','edge','reflectedLight', ...(desk ? lipUniforms : []), ...(dewWall ? ['dropsOn','fogOn','sealedGlass','dewPixelAngle','dewBed','dropTime'] : []), ...(optics ? [
+      'view','screenSize','viewScale','depthProjection','opticalScale','absorptionScale',
     ] : [])],
     samplers: optics ? ['reflection','contents',...(optics.depth ? ['contentsDepth'] : [])] : hdr ? ['reflection'] : [],
     defines,
@@ -307,9 +441,13 @@ function overlay(scene, name, edge, {hdr, optics, morningDesk, clearBase=false}=
   m.backFaceCulling = !hdr ? false : true;
   m.setFloat('edge', edge);
   m.setFloat('reflectedLight', 1);
-  if (morningDesk) {
-    bindCasement(m,morningDesk.casement.reflection);
-    m.onBindObservable.add(()=>m.getEffect().setFloat('morningLight',morningDesk.weather==='sun' ? 1 : 0));
+  if (desk) {
+    m.onBindObservable.add(()=>bindGlassLight(m.getEffect(),desk));
+  }
+  if (dewWall) {
+    m.setFloats('dewBed',sampleDewBed(null));
+    m.setFloat('sealedGlass',0);
+    m.setFloat('dropTime',0);
   }
   if (hdr) m.setTexture('reflection', hdr);
   if (optics) {
@@ -322,42 +460,43 @@ function overlay(scene, name, edge, {hdr, optics, morningDesk, clearBase=false}=
 }
 
 class PolishedEdge extends MaterialPluginBase {
-  constructor(material,morningDesk) {
+  constructor(material,desk) {
     super(material,'Polished edge studio reflections',205,{WINDOW_LIP:false});
-    this.morningDesk=morningDesk;
-    this.registerForExtraEvents=Boolean(morningDesk);
+    this.desk=desk;
+    this.registerForExtraEvents=Boolean(desk);
     this._enable(true);
   }
   prepareDefines(defines) {
-    defines.WINDOW_LIP=Boolean(this.morningDesk);
+    defines.WINDOW_LIP=Boolean(this.desk);
   }
   getUniforms() {
-    return {externalUniforms:this.morningDesk ? lipUniforms : []};
+    return {externalUniforms:this.desk ? lipUniforms : []};
   }
   hardBindForSubMesh(_buffer,_scene,_engine,subMesh) {
-    if (!this.morningDesk || !subMesh.effect) return;
-    bindCasement(subMesh.effect,this.morningDesk.casement.reflection);
-    subMesh.effect.setFloat('morningLight',this.morningDesk.weather==='sun' ? 1 : 0);
+    if (!this.desk || !subMesh.effect) return;
+    bindGlassLight(subMesh.effect,this.desk);
   }
   getCustomCode(stage) {
     if(stage!=='fragment') return null;
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS:studioCards+(this.morningDesk ? lipWindow : ''),
+      CUSTOM_FRAGMENT_DEFINITIONS:studioCards+(this.desk ? lipWindow : ''),
       CUSTOM_FRAGMENT_BEFORE_FOG:`
         vec3 reflectedView=reflect(-viewDirectionW,normalW);
         vec2 cards=glassStudio(reflectedView);
         float grazing=pow(1.-clamp(abs(dot(normalW,viewDirectionW)),0.,1.),3.);
-        ${this.morningDesk ? 'cards.x*=1.-.55*morningLight;' : ''}
+        ${this.desk ? 'cards.x*=1.-.55*morningLight-.73*overcastLight;' : ''}
         finalColor.rgb=mix(finalColor.rgb,vec3(.095,.14,.12),cards.y*(.24+.28*grazing));
         finalColor.rgb=mix(finalColor.rgb,vec3(1.26,1.24,1.17)*sqrt(vLightingIntensity.z),cards.x*(.49+.32*grazing));
-        ${this.morningDesk ? `float pane=lipReflection(vPositionW,reflectedView,grazing);
-          finalColor.rgb=mix(finalColor.rgb*lipTint(pane,grazing),vec3(1.45,1.42,1.29),pane);` : ''}
+        ${this.desk ? `float pane=lipReflection(vPositionW,reflectedView,grazing);
+          finalColor.rgb=mix(finalColor.rgb*lipTint(pane,grazing),1.44*windowColor(),pane);
+          float lampGlint=lampReflection(vPositionW,reflectedView);
+          finalColor.rgb=mix(finalColor.rgb,vec3(1.78,1.32,.76),lampGlint*(.56+.36*grazing));` : ''}
       `,
     };
   }
 }
 
-function transmission(scene, name, hdr, capture, thickness, roughness, mix, morningDesk) {
+function transmission(scene, name, hdr, capture, thickness, roughness, mix, desk) {
   const m = new PBRMaterial(name, scene);
   m.metallic = 0;
   m.roughness = roughness;
@@ -382,11 +521,11 @@ function transmission(scene, name, hdr, capture, thickness, roughness, mix, morn
   m.useRadianceOverAlpha = false;
   m.useSpecularOverAlpha = false;
   m.alpha = mix;
-  new PolishedEdge(m,morningDesk);
+  new PolishedEdge(m,desk);
   return m;
 }
 
-export function installGlass(scene, camera, hdr, contents, {forceLightweight = false, sunlight, morningDesk, layers = {}, animateDrops = true} = {}) {
+export function installGlass(scene, camera, hdr, contents, {forceLightweight = false, sunlight, desk, layers = {}, animateDrops = true, reducedMotion} = {}) {
   const engine = scene.getEngine();
   const caps = engine.getCaps();
   const initialEnvironment = scene.environmentIntensity;
@@ -408,72 +547,49 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   let opticalRim, paintedRim, rimLighting;
   function setRimStyle(style,lighting) {
     rimLighting=style==='cel' ? lighting : undefined;
-    if (style!=='watercolor' && style!=='cyanotype' && style!=='cel') {
+    if (style!=='cel') {
       if (opticalRim) rim.material = opticalRim;
       return;
     }
     if (!paintedRim) {
       opticalRim = rim.material;
-      paintedRim = new ShaderMaterial('Printed glass rim',scene,{vertexSource:VS,fragmentSource:`
+      paintedRim = new ShaderMaterial('Cel glass rim',scene,{vertexSource:VS,fragmentSource:`
         precision highp float;
         varying vec3 p;
         varying vec3 n;
-        uniform float reflectedLight,bluePrint,celRim,windowStrength;
+        uniform float windowStrength;
         uniform vec4 celKeyLight;
         uniform vec3 eye;
-        ${studioCards}
         void main() {
           vec3 N=normalize(n),V=normalize(eye-p);
-          if (celRim>.5) {
-            vec3 key=normalize(celKeyLight.xyz-p*celKeyLight.w);
-            float align=dot(reflect(-V,N),key);
-            float feather=clamp(fwidth(align),.012,.09);
-            float lamp=celKeyLight.w;
-            float threshold=mix(.86,.945,lamp);
-            float flash=smoothstep(threshold-feather,threshold+feather,align);
-            float glancing=1.-abs(dot(N,V));
-            float darkSide=1.-smoothstep(-.45,.72,dot(normalize(p.xz),key.xz));
-            float ink=(.12+.42*darkSide)*smoothstep(.59,.96,glancing)*(1.-flash);
-            float shine=flash*mix(.40+.55*windowStrength,.94,lamp);
-            vec3 light=mix(vec3(.91,.98,1.),vec3(1.,.83,.54),lamp);
-            gl_FragColor=vec4((vec3(.10,.17,.21)*ink+light*shine)/max(ink+shine,.001),ink+shine);
-            return;
-          }
-          if (bluePrint>.5) {
-            float grazing=pow(1.-abs(dot(N,V)),2.);
-            float pane=glassStudio(reflect(-V,N)).x;
-            float rim=max(.82*grazing,pane);
-            float white=mix(.86,1.,rim)*(.54+.46*min(1.,reflectedLight));
-            gl_FragColor=vec4(vec3(white),.80*smoothstep(.18,.79,rim));
-            return;
-          }
-          vec2 around=normalize(p.xz);
-          float arc=max(dot(around,vec2(-.86,.51)),dot(around,vec2(.72,-.69)));
-          float pane=glassStudio(reflect(-V,N)).x;
-          float crown=smoothstep(-.37,.60,N.y);
-          float reserve=.92*crown*smoothstep(.62,.98,arc)*(.60+.40*pane);
-          float lowerEdge=.19*smoothstep(.65,.95,arc)*smoothstep(.06,.79,-N.y);
-          float coverage=reserve+lowerEdge;
-          vec3 pigment=(vec3(1.,.99,.92)*reserve+vec3(.24,.39,.42)*lowerEdge)/max(coverage,.001);
-          gl_FragColor=vec4(pigment*reflectedLight,coverage);
-        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','reflectedLight','bluePrint','celRim','celKeyLight','windowStrength','eye'],needAlphaBlending:true});
+          vec3 key=normalize(celKeyLight.xyz-p*celKeyLight.w);
+          float align=dot(reflect(-V,N),key);
+          float feather=clamp(fwidth(align),.012,.09);
+          float lamp=celKeyLight.w;
+          float threshold=mix(.86,.945,lamp);
+          float flash=smoothstep(threshold-feather,threshold+feather,align);
+          float glancing=1.-abs(dot(N,V));
+          float darkSide=1.-smoothstep(-.45,.72,dot(normalize(p.xz),key.xz));
+          float ink=(.12+.42*darkSide)*smoothstep(.59,.96,glancing)*(1.-flash);
+          float shine=flash*mix(.40+.55*windowStrength,.94,lamp);
+          vec3 light=mix(vec3(.91,.98,1.),vec3(1.,.83,.54),lamp);
+          gl_FragColor=vec4((vec3(.10,.17,.21)*ink+light*shine)/max(ink+shine,.001),ink+shine);
+        }`},{attributes:['position','normal'],uniforms:['world','worldViewProjection','celKeyLight','windowStrength','eye'],needAlphaBlending:true});
       paintedRim.onBindObservable.add(() => {
         const effect=paintedRim.getEffect();
         if (rimLighting) {
           bindCelKey(effect,rimLighting);
           effect.setFloat('windowStrength',Math.min(1,rimLighting.sun.intensity));
         }
-        effect.setFloat('reflectedLight',Math.sqrt(scene.environmentIntensity/Math.max(initialEnvironment,.001)));
         effect.setVector3('eye',camera.globalPosition);
       });
     }
-    paintedRim.setFloat('bluePrint',style==='cyanotype' ? 1 : 0);
-    paintedRim.setFloat('celRim',rimLighting ? 1 : 0);
     rim.material = paintedRim;
   }
   const inner=createVesselWall(scene,'Reflection-only inner wall','open',{reverse:true});
   inner.isVisible=false;
-  let vessel = 'open';
+  let vessel = 'open',newWall=true;
+  let closure=0,targetClosure=0;
   function setVessel(next) {
     if (next === vessel) return;
     const shape = next==='bowl' ? bowlWall : vesselWalls[next];
@@ -491,25 +607,63 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
     reshape(inner,createVesselWall(scene,'Inner wall template',next,{reverse:true}));
     effect.reshape(next);
     vessel = next;
+    newWall=true;
   }
   // Explicitly prefer the original single-pass glass on cramped / coarse-pointer devices.
   const useCapture = !forceLightweight && engine.webGLVersion > 1 &&
     caps.textureHalfFloatRender && caps.textureHalfFloatLinearFiltering;
   const effect=createTabletopCaustic(scene,sunlight,[wall,inner,rim,foot],useCapture ? 192 : 112);
-  const vesselControls={setVessel,setRimStyle,setSoilSurface:effect.setBed,setStopper:effect.setStopper};
+  const state={fog:layers.fog ?? true,drops:layers.drops ?? true,caustic:layers.caustic ?? true};
+  let dropTime=0;
+  function setLayer(layer,active) {
+    if (!Object.hasOwn(state,layer)) return;
+    state[layer]=active;
+    if (layer==='caustic') effect.pocket.setEnabled(active);
+    else wall.material.setFloat(layer+'On',active ? 1 : 0);
+  }
+  function setSoilSurface(surface) {
+    wall.material.setFloats('dewBed',sampleDewBed(surface));
+    effect.setBed(surface);
+  }
+  function setStopper(mesh,sealed=false) {
+    targetClosure=sealed ? 1 : 0;
+    // A newly mounted vessel already has its own humidity. Only animate
+    // uncorking or resealing the very same bottle.
+    if (newWall || !animateDrops || reducedMotion?.matches) {
+      closure=targetClosure;
+      wall.material.setFloat('sealedGlass',closure);
+    }
+    newWall=false;
+    effect.setStopper(mesh);
+  }
+  function updateDew() {
+    const moving=animateDrops && !reducedMotion?.matches;
+    const dt=Math.min(engine.getDeltaTime(),100)/1000;
+    if (state.drops && moving) {
+      dropTime+=dt;
+      wall.material.setFloat('dropTime',dropTime);
+    }
+    if (targetClosure!==closure) {
+      closure=targetClosure+(closure-targetClosure)*Math.exp(-dt/(targetClosure ? 2.4 : 3.2));
+      if (!moving || Math.abs(targetClosure-closure)<.002) closure=targetClosure;
+      wall.material.setFloat('sealedGlass',closure);
+    }
+    wall.material.setFloat('dewPixelAngle',2/(camera.getProjectionMatrix().m[5]*engine.getRenderHeight(true)));
+  }
+  const vesselControls={setVessel,setRimStyle,innerRadiusAt:(x,z,y)=>effect.radiusAtMesh(inner,x,z,y),setSoilSurface,setStopper};
   if (!useCapture) {
-    effect.pocket.setEnabled(layers.caustic ?? true);
     const materials = [
-      overlay(scene,'Lightweight wall',0,{morningDesk}),
+      overlay(scene,'Lightweight wall',0,{desk,dewWall:true}),
       overlay(scene,'Lightweight foot',.88,{clearBase:true}),
-      overlay(scene,'Lightweight lip',.88,{morningDesk}),
+      overlay(scene,'Lightweight lip',.88,{desk}),
     ];
     [wall.material, foot.material, rim.material] = materials;
-    return {highQuality:false,...vesselControls,
-      setLayer(layer,active) { if (layer==='caustic') effect.pocket.setEnabled(active); },
+    for (const [layer,active] of Object.entries(state)) setLayer(layer,active);
+    return {highQuality:false,setLayer,...vesselControls,
       update() {
+        updateDew();
         for (const m of materials) updateOverlay(m);
-        if (effect.pocket.isEnabled()) effect.update();
+        if (effect.pocket.isEnabled()) effect.update(desk?.weather==='night' ? desk.lamp : null);
       },
     };
   }
@@ -548,21 +702,12 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
   // PBR already registers this shared render target. Adding it to customRenderTargets
   // would capture twice per main frame (separate material and custom target passes).
   capture.renderList.push(effect.pocket);
-  const front = overlay(scene,'Front glass optics',0,{hdr,optics:{capture,depth},morningDesk});
-  const state = {fog:layers.fog ?? true,drops:layers.drops ?? true,caustic:layers.caustic ?? true};
-  function setLayer(layer, active) {
-    if (!Object.hasOwn(state,layer)) return;
-    state[layer] = active;
-    front.setFloat('fogOn',state.fog ? 1 : 0);
-    front.setFloat('dropsOn',state.drops ? 1 : 0);
-    effect.pocket.setEnabled(state.caustic);
-  }
+  const front = overlay(scene,'Front glass optics',0,{hdr,dewWall:true,optics:{capture,depth},desk});
+  wall.material = front;
   for (const [layer,active] of Object.entries(state)) setLayer(layer,active);
   const screenSize = new Vector2(), viewScale = new Vector2(), depthProjection=new Vector2();
-  let dropTime = 0;
-  wall.material = front;
   foot.material = transmission(scene, 'Thick optical foot', hdr, capture, .115, .025, .43);
-  rim.material = transmission(scene, 'Rolled optical rim', hdr, capture, .034, .017, .66, morningDesk);
+  rim.material = transmission(scene, 'Rolled optical rim', hdr, capture, .034, .017, .66, desk);
   return {
     highQuality:true, setLayer, ...vesselControls,
     addContents(meshes) { capture.renderList.push(...meshes); },
@@ -575,11 +720,10 @@ export function installGlass(scene, camera, hdr, contents, {forceLightweight = f
       screenSize.set(engine.getRenderWidth(true),engine.getRenderHeight(true));
       front.setVector2('screenSize',screenSize);
       front.setVector2('viewScale',viewScale);
+      updateDew();
       updateOverlay(front);
       updateOverlay(rear);
-      if (state.drops && animateDrops) dropTime += Math.min(engine.getDeltaTime(),70)/1000;
-      front.setFloat('dropTime',dropTime);
-      if (state.caustic) effect.update();
+      if (state.caustic) effect.update(desk?.weather==='night' ? desk.lamp : null);
     },
     resize() {
       const next = size();
