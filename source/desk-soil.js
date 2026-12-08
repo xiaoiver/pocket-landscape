@@ -1,7 +1,6 @@
 import {Material,Mesh,MeshBuilder,PBRMaterial,PhysicsAggregate,PhysicsShapeType,Vector3,VertexData} from '@babylonjs/core';
 import {bowlLipAt} from './slant-bowl.js';
 import {spillSectors} from './loose-soil.js';
-import {prepareHandmadeSurface} from './handmade-surface.js';
 
 // The volume ledger already includes soil in flight, so saving in midair is
 // atomic. Only the live rendering withholds it until the clods land.
@@ -11,7 +10,6 @@ export function createDeskSoil(scene,glass,shadows,soilMaterial,volumes) {
   material.bumpTexture=soilMaterial.bumpTexture;
   material.albedoColor=soilMaterial.albedoColor.clone();
   material.metallic=0;material.roughness=1;material.metallicF0Factor=.32;
-  prepareHandmadeSurface(material,'soil');
   const pile=new Mesh('Spilled soil on desk',scene);
   pile.sideOrientation=Material.CounterClockWiseSideOrientation;
   pile.material=material;pile.receiveShadows=true;pile.isPickable=false;

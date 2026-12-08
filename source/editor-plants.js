@@ -3,6 +3,7 @@ import {Matrix, Mesh, Vector3, VertexBuffer, VertexData} from '@babylonjs/core';
 import {prepareFoliage} from './foliage.js';
 import {enableLeafPicking} from './leaf-picking.js';
 import {glassInnerRadiusAt, vesselWalls} from './glass.js';
+import {createMushroomTemplate} from './woodland-mushrooms.js';
 import {createStaghornFern} from './staghorn-fern.js';
 import {settleRockFern,staghornMountFrame,validRockMount} from './staghorn-mount.js';
 
@@ -16,7 +17,7 @@ const varieties = {
   fittonia: {name:'Pink Angel Fittonia · harenil', height:.46},
 };
 export const basePlantNames = [...new Set(Object.values(varieties).flatMap(v => v.parts ?? []))];
-export const isPlantTool = kind => Object.hasOwn(varieties,kind);
+export const isPlantTool = kind => kind==='mushrooms' || Object.hasOwn(varieties,kind);
 export const maxPlants = 16;
 
 export function readPlants(saved) {
@@ -129,7 +130,7 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks,gradedFronds,c
     }
   }
   function settle(mesh, plant) {
-    const {radius,height,mountFrame} = templates.get(plant.kind);
+    const {radius,height,mountFrame,scale,seatFeet} = templates.get(plant.kind);
     if (plant.mount) {
       const rock=rocks.surfaceFor(plant.mount.rock);
       if (rock?.isEnabled(false)) {
@@ -159,13 +160,16 @@ export function createEditorPlants(scene, {foliage,staghorn,rocks,gradedFronds,c
     }
     const y = heightAt(x,z);
     const headroom = vessel.type === 'bottle' ? Math.max(.01,Math.min(1,(1.96-y)/height)) : 1;
-    mesh.scaling.setAll(templates.get(plant.kind).scale*headroom);
+    mesh.scaling.setAll(scale*headroom);
     mesh.position.set(x,y,z);
+    seatFeet?.(mesh,heightAt);
   }
   function add(plant) {
-    const {mesh:source} = templates.get(plant.kind);
+    if (plant.kind==='mushrooms' && !templates.has(plant.kind)) templates.set(plant.kind,createMushroomTemplate(scene));
+    const {mesh:source,seatFeet} = templates.get(plant.kind);
     const mesh = source.clone('Planted '+plant.kind,null,true);
     mesh.parent = null;
+    if (seatFeet) mesh.makeGeometryUnique();
     settle(mesh,plant);
     mesh.receiveShadows = true;
     mesh.setEnabled(true);

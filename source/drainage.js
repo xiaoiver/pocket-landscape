@@ -110,11 +110,29 @@ function roundedStone() {
   return {points,faces};
 }
 
-export function createDrainageGravel(scene, pathMaterial) {
+// Slice a stone at each radial column of the soil face. The highest edge
+// crossing is the crown visible in that column. Keep angles unwrapped when
+// a stone straddles the UV seam, then wrap the column index on write.
+function traceCrown(crest,local,faces,angle,radius,centerY) {
+  const columns=local.map(([t,,out])=>(angle+Math.atan2(t,radius+out))*crest.length/TAU);
+  for (const face of faces) for (let k=0;k<3;k++) {
+    const a=face[k],b=face[(k+1)%3],u=columns[a],v=columns[b];
+    if (v<=u) continue; // The neighbouring face traverses this edge in reverse.
+    for (let i=Math.ceil(u);i<=v;i++) {
+      const t=(i-u)/(v-u);
+      const y=centerY+local[a][1]+t*(local[b][1]-local[a][1]);
+      const index=(i+crest.length)%crest.length;
+      crest[index]=Math.max(crest[index],y);
+    }
+  }
+}
+
+export function createDrainageGravel(scene, pathMaterial, sampleCrest=false) {
   const random=random01(0xa930573d);
   const range=(a,b)=>a+(b-a)*random();
   const positions=[],colors=[],indices=[],uvs=[],contacts=[];
   const shape=roundedStone();
+  const crest=sampleCrest ? new Float32Array(128).fill(MIN_HEIGHT) : null;
   let count=0,minGap=Infinity,maxHeight=0,minHeight=Infinity;
   // Drop mixed sizes into two depths. The visible rank sits against the glass;
   // recessed stones appear through its openings. The soil backs both ranks.
@@ -156,6 +174,7 @@ export function createDrainageGravel(scene, pathMaterial) {
         radius=Math.min(radius,Math.sqrt(bound*bound-t*t)-out);
       }
       radius-=recessed?range(.062,.082):range(0,.008);
+      if (crest && !recessed) traceCrown(crest,local,shape.faces,angle,radius,centerY);
       const first=positions.length/3;
       for(const [t,up,out] of local) {
         const r=radius+out,sy=centerY+up;
@@ -180,19 +199,22 @@ export function createDrainageGravel(scene, pathMaterial) {
   data.applyToMesh(mesh);
   mesh.metadata={count,minGap,minHeight,maxHeight,triangles:indices.length/3,contactStoneCount:contacts.length};
   const material=new PBRMaterial('Water-worn drainage gravel',scene);
-  if(pathMaterial instanceof PBRMaterial) {
-    material.albedoTexture=pathMaterial.albedoTexture;
-    material.bumpTexture=pathMaterial.bumpTexture;
-    material.invertNormalMapX=pathMaterial.invertNormalMapX;
-    material.invertNormalMapY=pathMaterial.invertNormalMapY;
-    material.metallicTexture=pathMaterial.metallicTexture;
-    material.useRoughnessFromMetallicTextureAlpha=false;
-    material.useRoughnessFromMetallicTextureGreen=true;
-    material.useMetallnessFromMetallicTextureBlue=true;
-  }
+  useDrainageMinerals(material,pathMaterial);
   material.metallic=0;material.roughness=.98;material.metallicF0Factor=.65;material.albedoColor=Color3.White();
   mesh.material=material;mesh.isPickable=false;mesh.receiveShadows=true;
-  return {mesh,contacts};
+  return {mesh,contacts,crest};
+}
+
+export function useDrainageMinerals(material,pathMaterial) {
+  if (!(pathMaterial instanceof PBRMaterial)) return;
+  material.albedoTexture=pathMaterial.albedoTexture;
+  material.bumpTexture=pathMaterial.bumpTexture;
+  material.invertNormalMapX=pathMaterial.invertNormalMapX;
+  material.invertNormalMapY=pathMaterial.invertNormalMapY;
+  material.metallicTexture=pathMaterial.metallicTexture;
+  material.useRoughnessFromMetallicTextureAlpha=false;
+  material.useRoughnessFromMetallicTextureGreen=true;
+  material.useMetallnessFromMetallicTextureBlue=true;
 }
 
 export function installDrainage(scene, earth, pathMaterial) {

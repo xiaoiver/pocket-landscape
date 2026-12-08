@@ -36,7 +36,9 @@ function shellIndex(meshes) {
     }
     for (let i=0;i<indices.length;i+=3) {
       const a=indices[i],b=indices[i+1],c=indices[i+2];
-      faces.push(face(p[a],p[b],p[c],n[a],n[b],n[c]));
+      const triangle=face(p[a],p[b],p[c],n[a],n[b],n[c]);
+      triangle.mesh=mesh;
+      faces.push(triangle);
     }
   }
   return indexFaces(faces);
@@ -103,10 +105,21 @@ function clipStopper(ray,cork) {
   return true;
 }
 
+// Stratify nearby beams across the emitting disk. The finite lamp softens a
+// caustic more as it travels farther from the glass, without tracing extra rays.
+function diffuserSamples(center,axis,radius) {
+  const along=Vector3.Cross(axis,Math.abs(axis.y)<.95 ? Vector3.Up() : Vector3.Right()).normalize();
+  const across=Vector3.Cross(axis,along);
+  return Array.from({length:8},(_,i)=>{
+    const r=radius*Math.sqrt((i+.5)/8),angle=i*2.39996323;
+    return center.add(along.scale(r*Math.cos(angle))).addInPlace(across.scale(r*Math.sin(angle)));
+  });
+}
+
 // The table already receives direct sun and contact shadows. Accumulate the
 // difference between the refracted landing point and the straight-through one.
 const extent=7.6, etaGlass=1.46;
-function lightMap(shell,bed,cork,light,resolution,center) {
+function lightMap(shell,bed,cork,light,resolution,center,spot) {
   const energy=new Float32Array(resolution*resolution);
   const pixel=extent/resolution;
   const {x:centerX,z:centerZ}=center;
@@ -117,8 +130,12 @@ function lightMap(shell,bed,cork,light,resolution,center) {
   // Project the bounds into the sun's footprint; unperturbed rays outside
   // this rectangle cannot hit any glass.
   const dx=-light.x*top/light.y, dz=-light.z*top/light.y;
-  const x0=shell.low.x+Math.min(0,dx), z0=shell.low.z+Math.min(0,dz);
-  const x1=shell.high.x+Math.max(0,dx), z1=shell.high.z+Math.max(0,dz);
+  // Rays diverge from the lamp and can hit both sides of a high slanted rim.
+  const reach=extent/2+.40;
+  const x0=spot ? centerX-reach : shell.low.x+Math.min(0,dx);
+  const x1=spot ? centerX+reach : shell.high.x+Math.max(0,dx);
+  const z0=spot ? centerZ-reach : shell.low.z+Math.min(0,dz);
+  const z1=spot ? centerZ+reach : shell.high.z+Math.max(0,dz);
   function splat(x,z,flux) {
     const u=(x-centerX)/pixel+resolution/2-.5, v=(z-centerZ)/pixel+resolution/2-.5;
     const i=Math.floor(u), j=Math.floor(v);
@@ -129,10 +146,22 @@ function lightMap(shell,bed,cork,light,resolution,center) {
     energy[k+resolution]+=flux*(1-fu)*fv;
     energy[k+resolution+1]+=flux*fu*fv;
   }
-  function trace(x,z) {
-    ray.origin.set(x-dx,top,z-dz);
-    ray.direction.copyFrom(light);
-    let flux=.25;
+  function trace(x,z,sample) {
+    let incident=.25;
+    if (spot) {
+      ray.origin.copyFrom(spot.samples[sample]);
+      const o=ray.origin,d=ray.direction.set(x-o.x,-o.y,z-o.z);
+      const r2=d.lengthSquared();
+      if (r2>spot.rangeSquared) return;
+      d.scaleInPlace(1/Math.sqrt(r2));
+      const cone=Math.min(1,Math.max(0,(Vector3.Dot(d,spot.axis)-spot.outer)/(spot.inner-spot.outer)));
+      incident*=Math.min(1.5,spot.intensity*(-d.y)/r2)*cone*cone;
+      if (incident<.001 || !ray.intersectsBoxMinMax(shell.low,shell.high)) return;
+    } else {
+      ray.origin.set(x-dx,top,z-dz);
+      ray.direction.copyFrom(light);
+    }
+    let flux=incident;
     for (let bounce=0;bounce<12;bounce++) {
       const d=ray.direction, o=ray.origin;
       ray.length=d.y<0 ? -o.y/d.y : Infinity;
@@ -147,7 +176,7 @@ function lightMap(shell,bed,cork,light,resolution,center) {
         if (bounce && !blocked && d.y<-1e-6) splat(o.x+ray.length*d.x,o.z+ray.length*d.z,flux);
         return;
       }
-      if (!bounce && !blocked) splat(x,z,-.25);
+      if (!bounce && !blocked) splat(x,z,-incident);
       const u=hit.u,v=hit.v,w=1-u-v;
       normal.set(u*f.na.x+v*f.nb.x+w*f.nc.x,u*f.na.y+v*f.nb.y+w*f.nc.y,u*f.na.z+v*f.nb.z+w*f.nc.z).normalize();
       const dot=Vector3.Dot(d,normal);
@@ -190,7 +219,11 @@ function lightMap(shell,bed,cork,light,resolution,center) {
     do {
       const z=z0+(row+.5)*sampleStep;
       if (z>z1) return finish();
-      for (let x=x0+(.25+.5*(row%2))*sampleStep;x<x1;x+=sampleStep) trace(x,z);
+      let sample=(3*row)%8;
+      for (let x=x0+(.25+.5*(row%2))*sampleStep;x<x1;x+=sampleStep) {
+        trace(x,z,sample);
+        sample=(sample+5)%8;
+      }
       row++;
     } while (performance.now()<deadline);
     return null;
@@ -208,26 +241,41 @@ export function createTabletopCaustic(scene,sunlight,meshes,resolution) {
   texture.name='Tabletop irradiance';
   texture.gammaSpace=false;
   texture.wrapU=texture.wrapV=Texture.CLAMP_ADDRESSMODE;
-  const mat=new ShaderMaterial('Refracted morning light',scene,{
+  const mat=new ShaderMaterial('Refracted tabletop light',scene,{
     vertexSource:`precision highp float;attribute vec3 position;uniform mat4 worldViewProjection;varying vec2 at;
       void main(){at=position.xz/${extent.toFixed(1)}+.5;gl_Position=worldViewProjection*vec4(position,1.);}`,
-    fragmentSource:`precision highp float;varying vec2 at;uniform sampler2D irradiance;
+    fragmentSource:`precision highp float;varying vec2 at;uniform sampler2D irradiance;uniform float lamplight;
       void main(){
         float light=(texture2D(irradiance,at).r*255.-128.)/127.;
-        vec3 color=light>0. ? vec3(1.54,1.41,1.18) : vec3(.22,.20,.17);
+        vec3 color=light>0. ? mix(vec3(1.54,1.41,1.18),vec3(1.,.72,.43),lamplight) : mix(vec3(.22,.20,.17),vec3(.025,.016,.01),lamplight);
         gl_FragColor=vec4(color,light>0. ? .67*light : -.19*light);
       }`,
-  },{attributes:['position'],uniforms:['worldViewProjection'],samplers:['irradiance'],needAlphaBlending:true});
+  },{attributes:['position'],uniforms:['worldViewProjection','lamplight'],samplers:['irradiance'],needAlphaBlending:true});
   mat.disableDepthWrite=true;
   mat.alphaMode=Constants.ALPHA_COMBINE;
   mat.setTexture('irradiance',texture);
   pocket.material=mat;
   const fallback=new Vector3(.45,-.62,.65).normalize(), lastLight=Vector3.Zero();
   const maps=new Map();
+  const lastEmitter=Vector3.Zero(),lastAxis=Vector3.Zero();
+  let wasLamplit=false;
+
   let shell,bed,job,vessel='open',dirty=true;
   let heightAt=null,cork=null,corkKey='';
   function invalidate() { dirty=true; pocket.isVisible=false; }
+  const radialRay=new Ray(Vector3.Zero(),Vector3.Zero());
   return {pocket,
+    radiusAtMesh(mesh,x,z,y) {
+      const r=Math.hypot(x,z);
+      if (!r) return null;
+      shell??=shellIndex(meshes);
+      radialRay.origin.set(0,y,0);
+      radialRay.direction.set(x/r,0,z/r);
+      radialRay.length=3;
+      const hit={};
+      nearest(shell,radialRay,hit);
+      return hit.face?.mesh===mesh ? radialRay.length : null;
+    },
     setBed(surface) {
       heightAt=surface;
       bed=null;
@@ -248,33 +296,50 @@ export function createTabletopCaustic(scene,sunlight,meshes,resolution) {
       invalidate();
     },
     reshape(type) { vessel=type;shell=null;invalidate(); },
-    update() {
+    update(emitter) {
+      const lamp=emitter?.light;
       const light=sunlight?.direction ?? fallback;
-      const lightChanged=!lastLight.equalsWithEpsilon(light,.0001);
-      if (dirty || lightChanged) {
-        if (lightChanged) maps.clear();
+      if (lamp) lamp.computeTransformedInformation();
+      const origin=lamp?.getAbsolutePosition();
+      const axis=lamp && (lamp.transformedDirection ?? lamp.direction);
+      const sunMoved=!lastLight.equalsWithEpsilon(light,.0001);
+      const lampMoved=lamp && (!lastEmitter.equalsWithEpsilon(origin,.0001) || !lastAxis.equalsWithEpsilon(axis,.0001));
+      if (sunMoved) {
+        maps.clear();
         lastLight.copyFrom(light);
+      }
+      if (dirty || (sunMoved && !lamp) || lampMoved || wasLamplit!==Boolean(lamp)) {
+        wasLamplit=Boolean(lamp);
+        mat.setFloat('lamplight',lamp ? 1 : 0);
         dirty=false;
         job=null;
         pocket.isVisible=false;
-        const direction=light.normalizeToNew();
+        let spot;
+        if (lamp) {
+          lastEmitter.copyFrom(origin);
+          lastAxis.copyFrom(axis);
+          spot={origin:origin.clone(),axis:axis.normalizeToNew(),inner:Math.cos(lamp.innerAngle/2),
+            outer:Math.cos(lamp.angle/2),intensity:lamp.intensity*.45,rangeSquared:lamp.range**2,
+            samples:diffuserSamples(origin,axis,emitter.diffuserRadius)};
+        }
+        const direction=spot ? spot.origin.negate().normalize() : light.normalizeToNew();
         if (direction.y>=-.10) return;
         pocket.position.x=direction.x*.8;
         pocket.position.z=direction.z*.8;
         const key=vessel+corkKey;
-        if (maps.has(key)) {
+        if (!spot && maps.has(key)) {
           texture.update(maps.get(key));
           pocket.isVisible=true;
           return;
         }
         shell??=shellIndex(meshes);
         if (heightAt && !bed) bed=soilIndex(heightAt);
-        job=lightMap(shell,bed,cork,direction,resolution,pocket.position);
+        job=lightMap(shell,bed,cork,direction,resolution,pocket.position,spot);
       }
       if (!job) return;
       const pixels=job.step(performance.now()+5);
       if (pixels) {
-        maps.set(vessel+corkKey,pixels);
+        if (!wasLamplit) maps.set(vessel+corkKey,pixels);
         texture.update(pixels);
         pocket.isVisible=true;
         job=null;

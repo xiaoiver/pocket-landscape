@@ -8,6 +8,7 @@ const slab=MeshBuilder.CreateBox('outcrop',{width:.18,height:.25,depth:.48},scen
 const other=slab.clone('neighbor');
 other.position.x=.245;
 const moss=createRockMoss(scene,new Vector3(1,-.65,0).normalize());
+assert.ok(Math.max(...moss.mesh.getIndices())<moss.mesh.getTotalVertices(),'the tuft includes the velvet base');
 const ground=()=>0;
 function roots() {return moss.mesh.thinInstanceGetWorldMatrices().map(m=>m.getTranslation().asArray());}
 moss.rebuild([slab],ground);

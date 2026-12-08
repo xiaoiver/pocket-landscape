@@ -3,7 +3,6 @@ import {NullEngine,Scene,PBRMaterial} from '@babylonjs/core';
 import {readMossPatches} from '../source/editor-moss.js';
 import {createMossDetails} from '../source/moss-details.js';
 import {createMossTuft} from '../source/moss-cushions.js';
-import {setHandmadeSurface} from '../source/handmade-surface.js';
 
 const valid=[[0,.1],[.2,.1,'carpet'],[-.1,-.1,'cushion']];
 assert.deepEqual(readMossPatches([...valid,[1,1,'carpet'],[0,0,'unknown'],[0,NaN],null],48),valid);
@@ -13,21 +12,13 @@ assert.deepEqual(readMossPatches(null,48),[]);
 // In an edited copy the bank mask consumes matching matrix and tint records.
 // Repeated rebuilds must start empty, including after erasing the last patch.
 const engine=new NullEngine(), scene=new Scene(engine);
-// The preset editor clones the currently displayed planting before detaching
-// its geometry. Both poses must still work on that copy and on new plantings.
 const tuft=createMossTuft(scene);
-const shape=mesh=>['position','normal'].map(kind=>Array.from(mesh.getVerticesData(kind)));
+const shape=mesh=>['position','normal'].map(kind=>Float32Array.from(mesh.getVerticesData(kind)));
 const pointed=shape(tuft);
-setHandmadeSurface(scene,'clay');
-const pressed=shape(tuft);
-assert.notDeepEqual(pressed[0],pointed[0]);
 const workingCopy=tuft.clone('Editable moss');
 workingCopy.makeGeometryUnique();
 const newTuft=createMossTuft(scene);
-for (const [style,expected] of [['watercolor',pointed],['clay',pressed],['natural',pointed]]) {
-  setHandmadeSurface(scene,style);
-  for (const mesh of [tuft,workingCopy,newTuft]) assert.deepEqual(shape(mesh),expected);
-}
+for (const mesh of [workingCopy,newTuft]) assert.deepEqual(shape(mesh),pointed);
 const details=createMossDetails(scene,new PBRMaterial('moss',scene));
 for (const batch of Object.values(details)) {
   batch.add(.2,.4,.3,.07,.2,.1,.8);

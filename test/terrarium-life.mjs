@@ -169,21 +169,14 @@ console.log('Reduced motion keeps the terrarium still.');
 }
 console.log('life=0 leaves the static scene unchanged.');
 
-// The clay pose holds across render frames, then releases when the style changes.
+// Plant sway advances even across short render frames.
 {
   const {engine, scene, fern, life} = garden();
   const bend = fern.morphTargetManager.getTarget(0);
-  life.setStopMotion(true);
   life.update(.01);
   const first = bend.influence;
   life.update(.04);
-  assert.equal(bend.influence,first);
-  life.update(.04);
   assert.notEqual(bend.influence,first);
-  const second = bend.influence;
-  life.setStopMotion(false);
-  life.update(.001);
-  assert.notEqual(bend.influence,second);
   scene.dispose();
   engine.dispose();
 }

@@ -1,5 +1,4 @@
 import {MaterialPluginBase} from '@babylonjs/core';
-import {prepareHandmadeSurface} from './handmade-surface.js';
 
 class MineralRoughness extends MaterialPluginBase {
   constructor(material) {
@@ -14,7 +13,6 @@ class MineralRoughness extends MaterialPluginBase {
 }
 
 export function preparePebbleMaterial(material) {
-  prepareHandmadeSurface(material,'pebble');
   material.metallicF0Factor=.68;
   if (material.metallicTexture) new MineralRoughness(material);
   else material.roughness=.88;

@@ -1,6 +1,30 @@
-import {preparePaperShade} from './papercut.js';
-import {prepareHandmadeSurface} from './handmade-surface.js';
 import {Color3, Light, Mesh, MeshBuilder, PBRMaterial, Quaternion, ShadowGenerator, SpotLight, TransformNode, Vector3} from '@babylonjs/core';
+
+// The glass and water both see the same tilted, finite luminous disk.
+export const diffuserReflection = `
+uniform vec4 diffuser;
+uniform vec3 diffuserAxis;
+float lampReflection(vec3 point,vec3 ray) {
+  if (diffuser.w<=0.) return 0.;
+  float facing=-dot(ray,diffuserAxis);
+  float distance=dot(point-diffuser.xyz,diffuserAxis)/max(.001,facing);
+  vec3 offset=point+distance*ray-diffuser.xyz;
+  float blur=.045+.022*max(distance,0.);
+  return step(.001,distance)*smoothstep(.02,.23,facing)*
+    (1.-smoothstep(diffuser.w-blur,diffuser.w+blur,length(offset)));
+}`;
+
+export function bindDiffuser(effect,desk) {
+  if (desk.weather!=='night') {
+    effect.setFloat4('diffuser',0,0,0,0);
+    return;
+  }
+  const {light,diffuserRadius}=desk.lamp;
+  light.computeTransformedInformation();
+  const p=light.getAbsolutePosition();
+  effect.setFloat4('diffuser',p.x,p.y,p.z,diffuserRadius);
+  effect.setVector3('diffuserAxis',light.transformedDirection ?? light.direction);
+}
 
 // Spun enamel shade, rolled lip and a brass stem on a weighted foot.
 export function createDeskLamp(scene,casement,books) {
@@ -16,8 +40,6 @@ export function createDeskLamp(scene,casement,books) {
     return m;
   }
   const enamel = finish('Sage enamel','#687464',.16,.43);
-  prepareHandmadeSurface(enamel,'enamel');
-  const paper=finish('Pleated sage paper','#8b9e80',0,.98);
   const brass = finish('Brushed brass','#ab8f60',.62,.42);
   const porcelain = finish('Opal diffuser','#f1dfb9',0,.58);
   function turned(name,profile,material,parent=root) {
@@ -42,9 +64,9 @@ export function createDeskLamp(scene,casement,books) {
   head.rotationQuaternion=Quaternion.FromUnitVectorsToRef(Vector3.Down(),direction,Quaternion.Identity());
   const shade=turned('Enamel lamp shade',[[.44,-.37],[.448,-.355],[.43,-.32],[.36,-.19],[.29,-.10],
     [.20,-.035],[.096,.008],[.075,.026],[.075,.070],[.054,.080],[0,.080]],enamel,head);
-  preparePaperShade(shade,paper);
   turned('Shade brass rim',[[.430,-.37],[.442,-.379],[.452,-.37],[.452,-.357],[.443,-.35]],brass,head);
-  turned('Lamp diffuser',[[0,-.388],[.23,-.386],[.36,-.378],[.434,-.364]],porcelain,head);
+  const diffuserRadius=.434;
+  turned('Lamp diffuser',[[0,-.388],[.23,-.386],[.36,-.378],[diffuserRadius,-.364]],porcelain,head);
   const light=new SpotLight('Bedside lamplight',new Vector3(0,-.39,0),Vector3.Down(),2.18,1,scene);
   light.parent=head;
   light.excludedMeshes.push(...casement.meshes);
@@ -57,7 +79,6 @@ export function createDeskLamp(scene,casement,books) {
   function setLit(on) {
     light.setEnabled(on);
     porcelain.emissiveColor.set(on ? 1 : .025,on ? .76 : .021,on ? .40 : .015);
-    paper.emissiveColor.set(on ? .40 : 0,on ? .20 : 0,on ? .075 : 0);
     enamel.emissiveColor.set(on ? .022 : 0,on ? .021 : 0,on ? .014 : 0);
   }
   setLit(false);
@@ -73,5 +94,5 @@ export function createDeskLamp(scene,casement,books) {
     root.rotation.y=Math.atan2(x,z)-Math.atan2(home.x,home.z);
     root.computeWorldMatrix(true);
   }
-  return {meshes,light,shadows,setLit,canStandAt,positionAt,position:root.position};
+  return {meshes,light,diffuserRadius,shadows,setLit,canStandAt,positionAt,position:root.position};
 }

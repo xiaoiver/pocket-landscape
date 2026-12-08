@@ -69,7 +69,7 @@ export function createEditorVessel(scene, glass, shadows, initialType, initially
       cork.position.set(0,neckHeight+.02,0);
       cork.computeWorldMatrix(true);
       lid = new PhysicsAggregate(cork,PhysicsShapeType.CONVEX_HULL,{mass:0,friction:.6},scene);
-      glass.setStopper?.(cork);
+      glass.setStopper?.(cork,true);
     } else if (type==='bottle') {
       parkCork();
     } else {

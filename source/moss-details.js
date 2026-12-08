@@ -36,7 +36,39 @@ export function creepingFrondShape() {
   return twig;
 }
 
-export function createMossDetails(scene,material) {
+// A low leafy shoot. The shoulders curve back around the midrib, giving each
+// leaf a cupped, blunt tip that reads even when viewed almost edge-on.
+function leafyShootShape() {
+  const positions=[],colors=[],indices=[];
+  function leaf(x,y,z,dx,dy,dz,width) {
+    const i=positions.length/3,run=Math.hypot(dx,dz);
+    for (const [t,side,ridge,light] of [[0,0,0,.05],[.38,1,0,.42],[.75,.88,.03,.69],
+      [1,0,.06,.93],[.77,-.76,.02,.60],[.37,-.84,0,.32],[.54,0,.085,.75]]) {
+      positions.push(x+t*dx-side*width*dz/run,y+t*dy+ridge*Math.min(1,2.4*run),z+t*dz+side*width*dx/run);
+      colors.push(.028+.155*light,.078+.24*light,.029+.055*light,1);
+    }
+    for (let k=0;k<6;k++) indices.push(i+k,i+(k+1)%6,i+6);
+  }
+  // Two staggered sprays share a root. Shorter, wider terminal leaves keep
+  // the fork legible from above without the silhouette of a miniature fern.
+  function sprig(startZ,yaw,size,count) {
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    function blade(t,dx,dy,dz,w) {
+      leaf(s*t*size,.17*t*size,startZ+c*t*size,(c*dx+s*dz)*size,dy*size,(c*dz-s*dx)*size,w*size);
+    }
+    blade(0,0,.15,.83,.021);
+    for (let i=0;i<count;i++) {
+      const t=i/count,side=i%2 ? 1 : -1;
+      blade(.075+.59*t,side*(.22-.055*t),.12+.07*t,.15+.035*t,.089-.016*t);
+    }
+    blade(.65,.035,.16,.218,.095);
+  }
+  sprig(0,.33,.81,5);
+  sprig(.09,-.97,.62,4);
+  return Object.assign(new VertexData(),{positions,colors,indices});
+}
+
+export function createMossDetails(scene,material,leafyShoots=false) {
   const at=new Vector3(), scale=new Vector3(), spin=new Quaternion(), matrix=new Matrix();
   function batch(name,data) {
     data.normals=[];
@@ -65,5 +97,7 @@ export function createMossDetails(scene,material) {
       }
     };
   }
-  return {runners:batch('Moss · creeping fronds',creepingFrondShape()),capsules:batch('Moss · ochre capsules',capsuleShape())};
+  const details={runners:batch('Moss · creeping fronds',creepingFrondShape()),capsules:batch('Moss · ochre capsules',capsuleShape())};
+  if (leafyShoots) details.leafy=batch('Moss · leafy shoots',leafyShootShape());
+  return details;
 }
