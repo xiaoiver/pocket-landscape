@@ -33,9 +33,13 @@ export function createEditorRocks({scene,glass,shadows,heightAt,vessel,preset,so
   function settle(mesh,pose) {
     colliders.get(mesh)?.dispose();
     const {height,radius} = templates.get(pose.scan);
+    // An upright outcrop in the rainforest preset uses the same scanned
+    // surface and rock-local anchors as a low stone elsewhere.
+    const rise=Number.isFinite(pose.rise) ? Math.max(1,Math.min(3,pose.rise)) : 1;
+    mesh.scaling.y=rise;
     let {x,z} = pose;
     for (let i=0;i<6;i++) {
-      const top = heightAt(x,z)+height*.76;
+      const top = heightAt(x,z)+height*.76*rise;
       const limit = Math.max(0,Math.min(1.31,glassInnerRadiusAt(top,vesselWalls[vessel.type]))-radius-.012);
       const distance = Math.hypot(x,z);
       if (distance<=limit) break;

@@ -27,6 +27,7 @@ export const scenePresets={
   [defaultPreset]:{name:['蕨间小径','Fern Path']},
   'staghorn-garden':{name:['鹿角蕨石庭','Staghorn Rock Garden'],createLayout:staghornGarden,moss:stoneGardenMoss},
   'autumn-oaks':{name:['秋日栎林','Autumn Oak Grove'],createLayout:autumnOaks},
+  'rainforest-wall':{name:['雨林苔壁','Rainforest Moss Wall'],createLayout:rainforestWall},
   'pebble-slope':{name:['卵石坡','Pebble Slope'],createLayout:pebbleSlope},
 };
 
@@ -51,6 +52,35 @@ function autumnOaks() {
     plants:[{kind:'fernC',x:.48,z:-.72,yaw:2.1},{kind:'mushrooms',x:.734,z:-.09,yaw:.50}],
     patches:[[-.52,-.65,'cushion'],[-.77,-.46,'carpet'],[-.48,-.29,'carpet'],[-.29,-.59,'carpet'],
       [-.84,-.06,'cushion'],[.44,-.17,'carpet'],[.64,-.08,'cushion'],[.73,-.29,'carpet'],[.26,-.57,'carpet']],
+  };
+}
+
+function rainforestWall() {
+  const mounds=[[-.70,-.58],[-.39,-.60],[.03,-.62],[.40,-.61],[.64,-.36],[-.71,-.12]];
+  // Keep an open sightline across the low pool to the damp face of the outcrop.
+  const pool=placePool(.12,.32,(x,z)=>soilLevel(mounds,x,z)+blankDrainageLift+staghornSoilRelief(x,z));
+  return {vessel:'bottle',sealed:true,mounds,pool,
+    rocks:[{id:1,scan:'04',x:-.27,z:-.38,yaw:.16,rise:1.83},
+      {id:2,scan:'06',x:.26,z:-.43,yaw:-.42,rise:2.1},
+      {id:3,scan:'04',x:-.70,z:-.38,yaw:.57,rise:1.22},
+      {id:4,scan:'05',x:.58,z:-.14,yaw:-.54}],
+    plants:[
+      {kind:'trailing-moss',x:-.27,z:-.30,yaw:.76,
+        mount:{rock:1,point:[-.0698,.27918,.08728],normal:[.16594,.49437,.85327]}},
+      {kind:'trailing-moss',x:-.24,z:-.35,yaw:2.15,
+        mount:{rock:1,point:[.01598,.35955,.02653],normal:[.24645,.43554,.86578]}},
+      {kind:'trailing-moss',x:.25,z:-.34,yaw:2.6,
+        mount:{rock:2,point:[-.03706,.15234,.05189],normal:[-.10757,.88704,.44898]}},
+      {kind:'trailing-moss',x:.19,z:-.28,yaw:4.10,
+        mount:{rock:2,point:[-.06052,.09925,.15877],normal:[.02311,.50590,.86228]}},
+      {kind:'staghorn',x:-.63,z:-.30,yaw:0,
+        mount:{rock:3,point:[-.01990,.22365,.10329],normal:[.18868,.38958,.90146]}},
+      {kind:'fernC',x:.57,z:-.52,yaw:.83},{kind:'fern',x:-.64,z:-.73,yaw:-.72}],
+    patches:[[-.81,-.44],[-.71,-.21],[-.49,-.22],[-.27,-.21],[-.04,-.18],[.15,-.23],
+      [.37,-.24],[.59,-.18],[.78,-.15],[.84,.06],[.73,.28],[-.76,.02],
+      [-.62,.21],[-.49,.37],[-.54,.57],[-.77,.43],[-.85,.23],[-.25,.68],
+      [-.11,.79],[-.51,.83],[.43,.64],[.63,.48]].map(([x,z])=>[x,z,'carpet']).concat([
+        [-.56,.06,'cushion'],[.61,.10,'cushion'],[-.32,-.16,'cushion']]),
   };
 }
 

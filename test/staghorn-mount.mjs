@@ -1,6 +1,7 @@
 import {createStaghornContact} from '../source/staghorn-contact.js';
 import assert from 'node:assert/strict';
 import {MeshBuilder,NullEngine,Quaternion,Scene,Vector3} from '@babylonjs/core';
+import {createTrailingMossTemplate,settleTrailingMoss} from '../source/trailing-moss.js';
 import {readPlants} from '../source/editor-plants.js';
 import {glassInnerRadiusAt,vesselWalls} from '../source/glass.js';
 import {rockMountFromHit,settleRockFern,staghornMountFrame} from '../source/staghorn-mount.js';
@@ -71,4 +72,25 @@ assert.ok(shadow.isDisposed() && shoots.isDisposed());
 assert.ok(!scene.materials.includes(mat) && !scene.textures.includes(mask));
 shield.position.z=.64;
 assert.equal(createStaghornContact(shield,host,anchor,[0,0,1],scene.defaultMaterial),undefined);
+// A patch grows downward on a face and follows the true contact even on a
+// tall outcrop. The same patch creeps along the floor if its support is gone.
+const trailing=createTrailingMossTemplate(scene).mesh.clone('moss');
+const mossPose={kind:'trailing-moss',x:.12,z:.15,yaw:.74,mount:{rock:1,point:[0,.15,.30],normal:[0,0,1]}};
+const floor=(x,z)=>.30+.12*x+.04*z;
+rock.position.set(-.25,.81,-.17);rock.scaling.y=1.8;
+for (const yaw of [0,1.3]) {
+  rock.rotation.y=yaw;
+  const anchor=Vector3.TransformCoordinates(Vector3.FromArray(mossPose.mount.point),rock.computeWorldMatrix(true));
+  settleTrailingMoss(trailing,mossPose,rock,floor,'bottle');
+  close(anchor,trailing.position);
+  const bounds=trailing.getBoundingInfo().boundingBox;
+  assert.ok(bounds.minimumWorld.y<anchor.y-.17);
+  assert.ok(bounds.maximumWorld.y<=anchor.y+.05);
+}
+settleTrailingMoss(trailing,mossPose,null,floor,'bottle');
+const verts=trailing.getVerticesData('position');
+for (let i=0;i<verts.length;i+=3) {
+  const pos=Vector3.FromArray(verts,i).add(trailing.position);
+  assert.ok(Number.isFinite(pos.y) && Math.abs(pos.y-floor(pos.x,pos.z))<.02);
+}
 scene.getEngine().dispose();
